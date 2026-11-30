@@ -1,0 +1,4 @@
+[submodule "shredos"]
+	path = shredos
+	url = https://github.com/PartialVolume/shredos.x86_64
+	shallow = true

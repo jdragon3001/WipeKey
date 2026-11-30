@@ -1,0 +1,16 @@
+# TCG Opal ioctls (sedutil / kernel SED)
+CONFIG_BLK_SED_OPAL=y
+CONFIG_KEYS=y
+# TPM, for the physical-presence (PPI) checks in pre-flight
+CONFIG_TCG_TPM=y
+CONFIG_TCG_TIS=y
+CONFIG_TCG_CRB=y
+# Serial console, used by the QEMU smoke test
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+# Never auto-assemble a customer's RAID members at boot
+# CONFIG_MD_AUTODETECT is not set
+# No GPU firmware ships in the image; keep the firmware framebuffer (simpledrm/efifb) on AMD
+# instead of a driver that would claim the display and then fail without its blobs.
+# CONFIG_DRM_AMDGPU is not set
+# CONFIG_DRM_RADEON is not set

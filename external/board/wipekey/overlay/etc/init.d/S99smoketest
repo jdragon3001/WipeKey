@@ -1,0 +1,77 @@
+#!/bin/sh
+# QEMU smoke test. Runs only inside a QEMU VM (DMI vendor) AND with wipekey.smoketest on the
+# kernel command line, so it can never run on a real machine by accident. The only disk it
+# writes is one whose by-id serial is WIPEKEY-SCRATCH-ONLY.
+case "$1" in start) ;; *) exit 0 ;; esac
+grep -q "wipekey.smoketest" /proc/cmdline || exit 0
+[ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" = "QEMU" ] || exit 0
+
+OUT=/dev/ttyS0
+LOG=/tmp/smoke.log
+pass=0; fail=0
+say() { echo "WIPEKEY-SMOKE: $*" > "$OUT"; }
+check() {  # check <name> <command...>
+    name=$1; shift
+    if "$@" >>"$LOG" 2>&1; then say "PASS $name"; pass=$((pass+1))
+    else say "FAIL $name (exit $?)"; fail=$((fail+1)); tail -5 "$LOG" | sed 's/^/    | /' > "$OUT"; fi
+}
+
+say "BEGIN $(cat /etc/wipekey/version) kernel $(uname -r)"
+# eudev may still be settling
+udevadm settle -t 20 2>/dev/null
+
+check python3-modules python3 -c "import curses, zlib, json, hashlib, hmac, secrets, base64, fcntl"
+check openssl openssl version
+check lsblk-json sh -c 'lsblk -J -O | python3 -c "import json,sys; json.load(sys.stdin)"'
+check by-id sh -c 'ls /dev/disk/by-id/ | grep -q .'
+check nvme-version nvme version
+check nvme-list-json sh -c 'nvme list -o json | python3 -c "import json,sys; json.load(sys.stdin)"'
+NV=$(ls /dev/nvme[0-9] 2>/dev/null | head -1)
+if [ -n "$NV" ]; then
+    check nvme-id-ctrl-json sh -c "nvme id-ctrl $NV -o json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert \"sn\" in d'"
+    check nvme-sanicap sh -c "nvme id-ctrl $NV -H | grep -i sanicap"
+fi
+check sedutil-scan sedutil-cli --scan
+check openseachest-version openSeaChest_Erase --version
+check openseachest-scan openSeaChest_Info --scan
+check smartctl smartctl --version
+check hdparm hdparm -V
+check sg-utils sg_inq --version
+check mmc-utils sh -c 'command -v mmc'
+check ufs-utils sh -c 'command -v ufs-utils'
+check wipefs wipefs --version
+# nwipe --version is not handled (exits EINVAL); -V prints "nwipe version X"
+check nwipe-version sh -c 'nwipe -V 2>&1 | grep -q "version 0.43.1"'
+
+SCR=$(ls /dev/disk/by-id/*WIPEKEY-SCRATCH-ONLY 2>/dev/null | head -1)
+if [ -n "$SCR" ]; then
+    dd if=/dev/urandom of="$SCR" bs=1M count=8 conv=fsync 2>/dev/null
+    check nwipe-nogui-zero nwipe --autonuke --nogui --nowait --nosignals --method=zero \
+        --verify=last --rounds=1 --noblank --PDFreportpath=noPDF --logfile=/tmp/nwipe.log "$SCR"
+    check scratch-is-zero sh -c "cmp -n \$(blockdev --getsize64 $SCR) $SCR /dev/zero"
+    say "nwipe log tail:"; tail -8 /tmp/nwipe.log 2>/dev/null | sed 's/^/    | /' > "$OUT"
+else
+    say "SKIP nwipe-nogui-zero (no scratch disk)"
+fi
+
+# Acceptance: no block device mounted read-write (CERTS handling arrives in M2)
+cat > /tmp/mounts.py <<'PY'
+import sys
+bad = []
+for line in open("/proc/self/mountinfo"):
+    f = line.split()
+    sep = f.index("-")
+    src, opts = f[sep + 2], f[5].split(",")
+    if src.startswith("/dev/"):
+        print("    mount| %s on %s (%s)" % (src, f[4], f[5]))
+        if "rw" in opts:
+            bad.append(src)
+sys.exit(1 if bad else 0)
+PY
+check no-rw-block-mounts python3 /tmp/mounts.py
+python3 /tmp/mounts.py > "$OUT" 2>&1
+
+say "RAM $(awk '/MemTotal/{print $2" kB"}' /proc/meminfo)"
+say "DONE pass=$pass fail=$fail"
+grep -q "wipekey.smoketest=poweroff" /proc/cmdline && { sleep 1; poweroff -f; }
+exit 0

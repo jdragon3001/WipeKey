@@ -1,0 +1,12 @@
+#!/bin/sh
+# M0 placeholder for the orchestrator: read-only drive listing, no destructive actions.
+while true; do
+    clear
+    echo "WipeKey $(cat /etc/wipekey/version)  --  M0 development build"
+    echo "This build cannot wipe anything. Drives seen:"
+    echo
+    lsblk -d -o NAME,SIZE,TRAN,ROTA,MODEL,SERIAL 2>&1
+    echo
+    echo "Press Enter to refresh. Alt+F2 opens a shell (dev build only)."
+    read -r _
+done

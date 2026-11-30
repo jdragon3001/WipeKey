@@ -1,0 +1,115 @@
+# WipeKey image, derived from ShredOS configs/shredos_defconfig (tag v2025.11_32_x86-64_0.43.1).
+# Trimmed to what a wipe station needs: no graphics stack, no network, no ffmpeg.
+
+# --- Target and toolchain ---
+BR2_x86_64=y
+BR2_x86_nocona=y
+# sedutil is C++
+BR2_TOOLCHAIN_BUILDROOT_CXX=y
+# No ccache: it pulls in host-hiredis/host-zstd, whose ShredOS trees carry stale patches that
+# no longer apply (ShredOS itself never builds them). Downloads are still cached on the volume.
+
+# --- System ---
+BR2_TARGET_GENERIC_HOSTNAME="wipekey"
+BR2_TARGET_GENERIC_ISSUE="WipeKey"
+BR2_INIT_SYSV=y
+# eudev, so /dev/disk/by-id exists (drive identity relies on it)
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
+BR2_ROOTFS_MERGED_USR=y
+BR2_SYSTEM_BIN_SH_BASH=y
+BR2_SYSTEM_DEFAULT_PATH="/bin:/sbin:/usr/bin:/usr/sbin"
+BR2_GENERATE_LOCALE="en_US.UTF-8"
+BR2_TARGET_TZ_INFO=y
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_WIPEKEY_PATH)/board/wipekey/overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_WIPEKEY_PATH)/board/wipekey/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_WIPEKEY_PATH)/board/wipekey/post-image.sh"
+
+# --- Kernel: Buildroot "latest" in this tree is 6.18; pinned by the submodule commit ---
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
+BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="board/shredos/kernel-defconfig"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_WIPEKEY_PATH)/board/wipekey/kernel.fragment"
+# objtool (CONFIG_OBJTOOL/UNWINDER_ORC) needs libelf; build it rather than rely on the host
+BR2_LINUX_KERNEL_NEEDS_HOST_LIBELF=y
+
+# --- No firmware blobs. GPU firmware was 144 MB of 293 MB and a text console doesn't need it:
+# amdgpu/radeon are disabled in kernel.fragment (without firmware they would take over the
+# display and then fail, leaving it blank); i915 drives the display fine without its blobs.
+
+# --- Drive tools ---
+BR2_PACKAGE_NWIPE=y
+BR2_PACKAGE_NWIPE_GIT_REVISION="v0.43.1"
+BR2_PACKAGE_OPENSEACHEST=y
+BR2_PACKAGE_NVME=y
+BR2_PACKAGE_JSON_C=y
+BR2_PACKAGE_SEDUTIL=y
+BR2_PACKAGE_MMC_UTILS=y
+BR2_PACKAGE_UFS_UTILS=y
+BR2_PACKAGE_HDPARM=y
+BR2_PACKAGE_SMARTMONTOOLS=y
+BR2_PACKAGE_SG3_UTILS=y
+BR2_PACKAGE_SG3_UTILS_PROGS=y
+BR2_PACKAGE_LSSCSI=y
+BR2_PACKAGE_LSHW=y
+BR2_PACKAGE_PCIUTILS=y
+# tpm2-tools: deferred (optional, HANDOFF §9); ShredOS's tpm2-tss patch no longer applies to 4.1.3.
+# ShredOS's patched fs/iso9660 always copies memtest.{efi,bin}, so the package must be on
+BR2_PACKAGE_MEMTEST86=y
+
+# --- Filesystems (CERTS partition, signature scan) ---
+BR2_PACKAGE_DOSFSTOOLS=y
+BR2_PACKAGE_DOSFSTOOLS_FATLABEL=y
+BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
+BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT=y
+BR2_PACKAGE_EXFATPROGS=y
+BR2_PACKAGE_E2FSPROGS=y
+
+# --- Orchestrator runtime ---
+BR2_PACKAGE_PYTHON3=y
+BR2_PACKAGE_PYTHON3_PY_PYC=y
+BR2_PACKAGE_PYTHON3_CURSES=y
+BR2_PACKAGE_PYTHON3_ZLIB=y
+# OPENSSL is the gate; LIBOPENSSL alone does nothing. The openssl CLI signs certificates (Ed25519).
+BR2_PACKAGE_OPENSSL=y
+BR2_PACKAGE_LIBOPENSSL=y
+BR2_PACKAGE_LIBOPENSSL_BIN=y
+BR2_PACKAGE_NCURSES_WCHAR=y
+
+# --- Base userland ---
+BR2_PACKAGE_UTIL_LINUX_BINARIES=y
+BR2_PACKAGE_UTIL_LINUX_MOUNT=y
+BR2_PACKAGE_UTIL_LINUX_MOUNTPOINT=y
+BR2_PACKAGE_UTIL_LINUX_SETTERM=y
+BR2_PACKAGE_UTIL_LINUX_WIPEFS=y
+BR2_PACKAGE_PROCPS_NG=y
+BR2_PACKAGE_KMOD=y
+BR2_PACKAGE_KMOD_TOOLS=y
+BR2_PACKAGE_KBD=y
+BR2_PACKAGE_STRACE=y
+BR2_PACKAGE_NANO=y
+
+# --- ISO (BIOS isolinux + BIOS/UEFI GRUB), our own boot configs and ident file ---
+BR2_TARGET_ROOTFS_CPIO_LZMA=y
+BR2_TARGET_ROOTFS_INITRAMFS=y
+BR2_TARGET_ROOTFS_ISO9660=y
+BR2_TARGET_ROOTFS_ISO9660_BOTH=y
+BR2_TARGET_ROOTFS_ISO9660_VOLUME_NAME="WIPEKEY"
+BR2_TARGET_ROOTFS_ISO9660_ISOLINUX_BOOT_MENU="$(BR2_EXTERNAL_WIPEKEY_PATH)/board/wipekey/boot-configs/isolinux.cfg"
+BR2_TARGET_ROOTFS_ISO9660_GRUB2_BOOT_MENU="$(BR2_EXTERNAL_WIPEKEY_PATH)/board/wipekey/boot-configs/grub.cfg"
+BR2_TARGET_ROOTFS_ISO9660_GRUB2_EFI_BOOT_MENU="$(BR2_EXTERNAL_WIPEKEY_PATH)/board/wipekey/boot-configs/efigrub.cfg"
+BR2_TARGET_ROOTFS_ISO9660_GRUB2_EFI_IDENT_FILE="/boot/wipekey.id"
+BR2_TARGET_ROOTFS_ISO9660_HYBRID=y
+# BR2_TARGET_ROOTFS_TAR is not set
+BR2_TARGET_GRUB2=y
+BR2_TARGET_GRUB2_I386_PC=y
+BR2_TARGET_GRUB2_X86_64_EFI=y
+BR2_TARGET_GRUB2_BUILTIN_MODULES_PC="boot linux ext2 fat squash4 part_msdos part_gpt normal biosdisk video video_fb all_video gzio test eval read true search configfile iso9660"
+BR2_TARGET_GRUB2_BUILTIN_CONFIG_PC="$(BR2_EXTERNAL_WIPEKEY_PATH)/board/wipekey/boot-configs/embed-grub.cfg"
+BR2_TARGET_GRUB2_BUILTIN_MODULES_EFI="boot linux ext2 fat squash4 part_msdos part_gpt normal efi_gop efi_uga video video_fb all_video gzio test eval read true search configfile iso9660"
+BR2_TARGET_GRUB2_BUILTIN_CONFIG_EFI="$(BR2_EXTERNAL_WIPEKEY_PATH)/board/wipekey/boot-configs/embed-grub.cfg"
+BR2_TARGET_GRUB2_INSTALL_TOOLS=y
+BR2_TARGET_SYSLINUX=y
+BR2_PACKAGE_HOST_E2FSPROGS=y
+BR2_PACKAGE_HOST_GENIMAGE=y
+BR2_PACKAGE_HOST_PYTHON3_BZIP2=y
+BR2_PACKAGE_HOST_PYTHON3_SSL=y
