@@ -2,6 +2,7 @@
 # QEMU tests for the WipeKey image. All disks are throwaway files in a temp dir.
 #
 #   scripts/qemu-test.sh smoke        boot out/bzImage, run the in-image smoke test over serial
+#   scripts/qemu-test.sh e2e          run the real app end to end (scripted) and verify its certificates
 #   scripts/qemu-test.sh bios|uefi    boot the ISO, save screenshots of the menu and the console
 #
 # Env: MEM (MiB, default 2048), OUT_DIR (default out/qemu), ISO (default newest out/wipekey-*.iso)
@@ -31,6 +32,7 @@ BASE=(qemu-system-x86_64 -machine q35 -cpu max -smp 4 -m "$MEM" -nic none "${DIS
 case "$MODE" in
 smoke)
     LOG="$OUT_DIR/smoke-serial.log"
+    rm -f "$LOG"  # a stale DONE line from the last run would end the wait early
     "${BASE[@]}" -display none -no-reboot -serial file:"$LOG" \
         -kernel "$REPO/out/bzImage" \
         -append "console=ttyS0 loglevel=4 libata.allow_tpm=1 usbcore.autosuspend=-1 consoleblank=0 wipekey.smoketest=poweroff" &
@@ -43,6 +45,43 @@ smoke)
     sleep 3; kill $pid 2>/dev/null || true
     grep "WIPEKEY-SMOKE\|^    " "$LOG" || { echo "no smoke output; see $LOG" >&2; exit 1; }
     grep -q "WIPEKEY-SMOKE: DONE pass=[0-9]* fail=0" "$LOG"
+    ;;
+e2e)
+    # The real app with scripted answers (orchestrator/autotest.answers), against QEMU's throwaway
+    # disks, with a fake WipeKey stick on USB. Certificates are checked with verify-cert.py afterwards.
+    LOG="$OUT_DIR/e2e-serial.log"
+    rm -f "$LOG"  # a stale DONE line from the last run would end the wait early
+    STICK="$OUT_DIR/e2e-stick.img"
+    docker run --rm --platform linux/amd64 -v "$OUT_DIR":/o wipekey-build:1 bash -euo pipefail -c '
+        rm -f /o/e2e-stick.img /tmp/certs.img
+        truncate -s 192M /o/e2e-stick.img
+        # Ventoy-shaped MBR: p1 @2048, p2 = 65536 sectors (VTOYEFI), p3 = CERTS (FAT32)
+        printf "2048,65536,7\n,65536,ef\n,,c\n" | sfdisk -q /o/e2e-stick.img
+        head -c 16 /dev/urandom | dd of=/o/e2e-stick.img bs=1 seek=384 conv=notrunc status=none
+        start=$(sfdisk -d /o/e2e-stick.img | sed -n "s/.*img3 : start= *\([0-9]*\).*/\1/p")
+        size=$(sfdisk -d /o/e2e-stick.img | sed -n "s/.*img3 : .*size= *\([0-9]*\).*/\1/p")
+        mkfs.vfat -F 32 -n CERTS -C /tmp/certs.img $((size / 2)) >/dev/null
+        dd if=/tmp/certs.img of=/o/e2e-stick.img bs=512 seek="$start" conv=notrunc status=none
+        echo "$start" > /o/e2e-stick.certs-offset'
+    "${BASE[@]}" -display none -no-reboot -serial file:"$LOG" -smbios type=1,serial=QEMUHOST1234 \
+        -device qemu-xhci,id=xhci -drive file="$STICK",if=none,id=st0,format=raw \
+        -device usb-storage,bus=xhci.0,drive=st0,serial=WKSTICK0001 \
+        -kernel "$REPO/out/bzImage" \
+        -append "console=ttyS0 loglevel=4 libata.allow_tpm=1 usbcore.autosuspend=-1 consoleblank=0 wipekey.autotest" &
+    pid=$!
+    for _ in $(seq 1 360); do  # up to 30 min under TCG
+        grep -q "WIPEKEY-E2E: DONE" "$LOG" 2>/dev/null && break
+        kill -0 $pid 2>/dev/null || break
+        sleep 5
+    done
+    sleep 3; kill $pid 2>/dev/null || true
+    sed -n '/WIPEKEY-E2E: BEGIN/,$p' "$LOG" | tail -60
+    grep -q "WIPEKEY-E2E: EXIT 0" "$LOG" || { echo "e2e: app did not exit cleanly" >&2; exit 1; }
+    off=$(cat "$OUT_DIR/e2e-stick.certs-offset")
+    rm -rf "$OUT_DIR/e2e-certs"; mkdir -p "$OUT_DIR/e2e-certs"
+    docker run --rm --platform linux/amd64 -v "$OUT_DIR":/o wipekey-build:1 \
+        mcopy -s -n -i "/o/e2e-stick.img@@$((off * 512))" "::/*" /o/e2e-certs/
+    python3 "$REPO/scripts/verify-cert.py" "$OUT_DIR/e2e-certs"
     ;;
 bios|uefi)
     ISO="${ISO:-$(ls -t "$REPO"/out/wipekey-*.iso | head -1)}"
@@ -68,5 +107,5 @@ bios|uefi)
     sleep "${BOOT_WAIT:-150}"; shot console
     kill $pid 2>/dev/null || true
     ;;
-*) echo "usage: $0 smoke|bios|uefi" >&2; exit 2 ;;
+*) echo "usage: $0 smoke|e2e|bios|uefi" >&2; exit 2 ;;
 esac

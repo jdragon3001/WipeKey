@@ -1,0 +1,38 @@
+
+/dev/sda:
+
+ATA device, with non-removable media
+	Model Number:       Samsung SSD 860 EVO 500GB               
+	Serial Number:      S3Z1NB0K123456A     
+	Firmware Revision:  RVT04B6Q
+	Transport:          Serial, ATA8-AST, SATA 1.0a, SATA II Extensions, SATA Rev 2.5, SATA Rev 2.6, SATA Rev 3.0
+Standards:
+	Used: unknown (minor revision code 0x005e) 
+	Supported: 11 8 7 6 5 
+Configuration:
+	Logical		max	current
+	cylinders	16383	16383
+	LBA48  user addressable sectors:   976773168
+	Logical  Sector size:                   512 bytes
+	device size with M = 1000*1000:      500107 MBytes (500 GB)
+	Nominal Media Rotation Rate: Solid State Device
+Commands/features:
+	Enabled	Supported:
+	   *	SMART feature set
+	    	Security Mode feature set
+	   *	Data Set Management TRIM supported (limit 8 blocks)
+	   *	SANITIZE feature set
+	   *	CRYPTO_SCRAMBLE_EXT command
+	   *	BLOCK_ERASE_EXT command
+Security: 
+	Master password revision code = 65534
+		supported
+	not	enabled
+	not	locked
+		frozen
+	not	expired: security count
+		supported: enhanced erase
+	2min for SECURITY ERASE UNIT. 2min for ENHANCED SECURITY ERASE UNIT.
+Logical Unit WWN Device Identifier: 5002538e40a1b2c3
+	NAA		: 5
+Checksum: correct

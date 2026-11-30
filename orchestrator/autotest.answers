@@ -1,0 +1,19 @@
+# Answers for the QEMU end-to-end test (wipekey.autotest); one line per prompt, in order.
+# new PIN, repeat PIN, organization name, UTC offset, Enter after key fingerprint
+123456
+123456
+QEMU Test Org
+0
+
+# clock correct?, operator
+y
+QEMU Tester
+# menu: wipe; asset tag; drive count; disposition note; typed confirmation (QEMU host serial QEMUHOST1234)
+w
+QEMU-0001
+3
+autotest
+WIPE 1234
+# BIOS changes (none); acknowledge
+ 
+OK

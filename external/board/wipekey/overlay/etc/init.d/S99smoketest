@@ -3,6 +3,23 @@
 # kernel command line, so it can never run on a real machine by accident. The only disk it
 # writes is one whose by-id serial is WIPEKEY-SCRATCH-ONLY.
 case "$1" in start) ;; *) exit 0 ;; esac
+# End-to-end test: the real app, scripted answers, wiping only QEMU's throwaway disks.
+if grep -q "wipekey.autotest" /proc/cmdline && [ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" = "QEMU" ]; then
+    udevadm settle -t 20 2>/dev/null
+    echo "WIPEKEY-E2E: BEGIN" > /dev/ttyS0
+    PYTHONPATH=/usr/lib/wipekey python3 -m wipekey --script /etc/wipekey/autotest.answers > /dev/ttyS0 2>&1
+    echo "WIPEKEY-E2E: EXIT $?" > /dev/ttyS0
+    C=$(blkid -L CERTS)
+    mkdir -p /mnt/c
+    if [ -n "$C" ] && mount -o ro "$C" /mnt/c; then
+        { echo "--- log.csv"; cat /mnt/c/log.csv; echo "--- files"; find /mnt/c -type f | sort; } > /dev/ttyS0 2>&1
+        umount /mnt/c
+    fi
+    echo "WIPEKEY-E2E: DONE" > /dev/ttyS0
+    sync
+    poweroff
+    exit 0
+fi
 grep -q "wipekey.smoketest" /proc/cmdline || exit 0
 [ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" = "QEMU" ] || exit 0
 

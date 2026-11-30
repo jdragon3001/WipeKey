@@ -1,0 +1,24 @@
+
+/dev/sdb:
+
+ATA device, with non-removable media
+	Model Number:       WDC WD10EZEX-08WN4A0                    
+	Serial Number:      WD-WCC6Y1234567
+	Firmware Revision:  01.01A01
+Configuration:
+	Nominal Media Rotation Rate: 7200
+Commands/features:
+	Enabled	Supported:
+	   *	SMART feature set
+	    	Security Mode feature set
+Security: 
+	Master password revision code = 65534
+		supported
+	not	enabled
+	not	locked
+	not	frozen
+	not	expired: security count
+		supported: enhanced erase
+	104min for SECURITY ERASE UNIT. 104min for ENHANCED SECURITY ERASE UNIT.
+Logical Unit WWN Device Identifier: 50014ee2b1234567
+Checksum: correct

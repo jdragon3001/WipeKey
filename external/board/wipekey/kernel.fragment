@@ -14,3 +14,9 @@ CONFIG_SERIAL_8250_CONSOLE=y
 # instead of a driver that would claim the display and then fail without its blobs.
 # CONFIG_DRM_AMDGPU is not set
 # CONFIG_DRM_RADEON is not set
+
+# hgafb probes for a Hercules card by poking legacy video ports; the QEMU boot hung right after
+# that probe (2 of ~12 boots). No supported PC has one.
+# CONFIG_FB_HGA is not set
+# Device-tree self-tests: noise in the boot log, no use on x86.
+# CONFIG_OF_UNITTEST is not set

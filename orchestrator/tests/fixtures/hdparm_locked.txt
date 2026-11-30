@@ -1,0 +1,13 @@
+	Model Number:       KINGSTON SA400S37240G
+	Serial Number:      50026B7682ABCDEF
+Configuration:
+	Nominal Media Rotation Rate: Solid State Device
+Security: 
+	Master password revision code = 65534
+		supported
+		enabled
+		locked
+	not	frozen
+	not	expired: security count
+	not	supported: enhanced erase
+Checksum: correct

@@ -6,9 +6,20 @@ T="$1"
 rm -f "$T"/usr/lib/udev/rules.d/*md-raid* "$T"/usr/lib/udev/rules.d/*lvm* \
       "$T"/lib/udev/rules.d/*md-raid* "$T"/lib/udev/rules.d/*lvm*
 # Nothing in the image may start networking.
-rm -f "$T"/etc/init.d/S40network "$T"/etc/init.d/S*dhcp* "$T"/etc/init.d/S*ntp*
+rm -f "$T"/etc/init.d/S40network "$T"/etc/init.d/S*dhcp* "$T"/etc/init.d/S*ntp* \
+      "$T"/etc/init.d/S*telnet* "$T"/etc/init.d/S*crond* "$T"/usr/sbin/telnetd "$T"/sbin/telnetd
 chmod 0755 "$T"/usr/bin/wipekey "$T"/etc/init.d/S99smoketest
 date -u +%Y-%m-%dT%H:%M:%SZ > "$T"/etc/wipekey/build-date
+echo "${WIPEKEY_BUILD_ID:-unknown}" > "$T"/etc/wipekey/build-id
+
+# The orchestrator (Python, stdlib only). Ship .py next to .pyc so tracebacks are readable.
+REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
+rm -rf "$T"/usr/lib/wipekey
+mkdir -p "$T"/usr/lib/wipekey
+cp -r "$REPO"/orchestrator/wipekey "$T"/usr/lib/wipekey/
+find "$T"/usr/lib/wipekey -name __pycache__ -prune -exec rm -rf {} +
+"$HOST_DIR"/bin/python3 -m compileall -q "$T"/usr/lib/wipekey
+install -m 0644 "$REPO"/orchestrator/autotest.answers "$T"/etc/wipekey/autotest.answers
 
 # Every ELF in the image must find all of its shared libraries inside the image.
 missing=$(

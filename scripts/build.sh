@@ -9,12 +9,15 @@
 #   scripts/build.sh            incremental build
 #   scripts/build.sh clean      wipe the output volume first (keeps downloads)
 #   scripts/build.sh shell      open a shell in the build container
+#   REBUILD=linux scripts/build.sh   also rebuild the kernel (after editing kernel.fragment)
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE=wipekey-build:1
 VOL=wipekey-work
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
+BUILD_ID="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo nogit)"
+git -C "$REPO" diff --quiet HEAD 2>/dev/null && [ -z "$(git -C "$REPO" ls-files --others --exclude-standard)" ] || BUILD_ID="$BUILD_ID-dirty"
 
 docker build --platform linux/amd64 -q -t "$IMAGE" "$REPO/docker" >/dev/null
 
@@ -26,7 +29,7 @@ fi
 run() {
     docker run --rm --platform linux/amd64 \
         -v "$REPO":/host:ro -v "$VOL":/work \
-        -e JOBS="$JOBS" "$@"
+        -e JOBS="$JOBS" -e WIPEKEY_BUILD_ID="$BUILD_ID" -e REBUILD="${REBUILD:-}" "$@"
 }
 
 # The volume is created root-owned; hand it to the build user once.
@@ -54,6 +57,12 @@ run "$IMAGE" bash -euo pipefail -c '
     done
     export BR2_DL_DIR=/work/dl
     make -C shredos O=/work/output BR2_EXTERNAL=/work/src/external wipekey_defconfig
+    # REBUILD="linux foo": reconfigure and rebuild those packages, e.g. after editing kernel.fragment
+    for pkg in ${REBUILD:-}; do
+        echo ">> rebuilding $pkg"
+        make -C shredos O=/work/output -j"$JOBS" "$pkg-reconfigure" > /work/output/rebuild.log 2>&1 ||
+            { tail -40 /work/output/rebuild.log >&2; exit 1; }
+    done
     set +e
     make -C shredos O=/work/output -j"$JOBS" 2>&1 | tee /work/output/build.log | grep --line-buffered "^>>> "
     rc=${PIPESTATUS[0]}
