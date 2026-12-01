@@ -25,6 +25,9 @@ DEFAULT_ORG = {"name": "Your Organization", "address": "", "contact": "", "locat
                "utc_offset_hours": 0}
 
 
+STICK_WAIT_S = 20  # some laptops take several seconds to enumerate USB after the firmware hands over
+
+
 class Restart(Exception):
     pass
 
@@ -84,12 +87,18 @@ def boot_stick(ctx):
     ui = ctx.ui
     ui.header("Starting", f"version {VERSION}  build {ctx.build_id}" + (color("   DRY RUN", YELLOW) if ctx.runner.dry_run else ""))
     ui.say("Looking for drives...")
-    ctx.drives = detect.detect()
-    try:
-        ctx.stick = stick.find(ctx.runner, ctx.drives, ctx.log)
-    except stick.StickError as e:
-        ctx.stick = None
-        return str(e)
+    deadline = time.monotonic() + STICK_WAIT_S
+    while True:
+        ctx.drives = detect.detect()
+        try:
+            ctx.stick = stick.find(ctx.runner, ctx.drives, ctx.log)
+            break
+        except stick.StickError as e:
+            ctx.stick = None
+            if time.monotonic() >= deadline:
+                return str(e)
+            ui.say("Waiting for the WipeKey stick to appear on USB...")
+            time.sleep(2)
     ctx.warnings += ctx.stick.warnings
     return None
 
@@ -497,6 +506,9 @@ def session(ui, log, runner):
         ui.say("")
         ui.error("INVENTORY ONLY: " + err)
         ui.say("Without a positive stick ID WipeKey will not erase anything or save certificates.")
+        ui.say("\nUSB diagnosis (photograph this screen if the stick is plugged in):")
+        for line in stick.usb_diagnosis(runner):
+            ui.say("  " + line)
         ui.ask("\nPress Enter to scan again. ")
         return "again"
     unlock_store(ctx)

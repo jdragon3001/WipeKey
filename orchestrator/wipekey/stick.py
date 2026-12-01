@@ -102,3 +102,48 @@ def find(runner, drives, log):
         warnings.append(f"WipeKey was booted from {iso}, not the /WIPE folder.")
     log(f"stick: {d.label()} uuid={uuid.hex() if uuid else None} certs={certs} acpi={bool(table)}")
     return Stick(d, uuid.hex() if uuid else "", certs, bool(table), iso, warnings)
+
+
+USB_HCD_CLASSES = {"0x0c0300": "UHCI", "0x0c0310": "OHCI", "0x0c0320": "EHCI", "0x0c0330": "xHCI",
+                   "0x0c0340": "USB4"}
+DMESG_PAT = re.compile(r"xhci|ehci|usb|uas|scsi|\bsd[a-z]\b|dmar|iommu|thunderbolt", re.I)
+
+
+def usb_diagnosis(runner, sysfs="/sys"):
+    """Lines describing what the kernel sees on USB, for the no-stick screen (one photo = enough to debug)."""
+    import glob
+    import os
+    out = []
+    for dev in sorted(glob.glob(f"{sysfs}/bus/pci/devices/*")):
+        kind = USB_HCD_CLASSES.get(_rd(f"{dev}/class"))
+        if not kind:
+            continue
+        drv = os.path.basename(os.path.realpath(f"{dev}/driver")) if os.path.exists(f"{dev}/driver") else "NO DRIVER"
+        out.append(f"controller {os.path.basename(dev)} {kind} "
+                   f"[{_rd(f'{dev}/vendor')[2:]}:{_rd(f'{dev}/device')[2:]}] driver={drv}")
+    if not out:
+        out.append("no USB controllers found on PCI")
+    devs = []
+    for dev in sorted(glob.glob(f"{sysfs}/bus/usb/devices/*")):
+        name = os.path.basename(dev)
+        if ":" in name or name.startswith("usb"):
+            continue
+        storage = any(_rd(f"{i}/bInterfaceClass") == "08" for i in glob.glob(f"{dev}/{name}:*"))
+        devs.append(f"usb {name} {_rd(f'{dev}/idVendor')}:{_rd(f'{dev}/idProduct')} "
+                    f"{_rd(f'{dev}/product')[:30]}" + ("  <- STORAGE" if storage else ""))
+    out += devs or ["no USB devices attached (other than root hubs)"]
+    usb_disks = [n for n in sorted(os.listdir(f"{sysfs}/block")) if "/usb" in os.path.realpath(f"{sysfs}/block/{n}")] \
+        if os.path.isdir(f"{sysfs}/block") else []
+    out.append("USB disks: " + (", ".join(usb_disks) or "none"))
+    r = runner.run(["dmesg"], timeout=10)
+    lines = [l for l in r.text.splitlines() if DMESG_PAT.search(l) and "registered new" not in l]
+    out += ["dmesg: " + l[:110] for l in lines[-12:]]
+    return out
+
+
+def _rd(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
