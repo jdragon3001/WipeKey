@@ -376,14 +376,22 @@ def confirm(ctx):
     if is_placeholder(serial):
         big = max(ctx.targets, key=lambda d: d.size, default=None)
         serial = big.serial if big else "NONE"
-        hint = f"the last 4 characters of the largest drive's serial ({big.model if big else '-'})"
+        where = f"the largest drive's serial ({big.model if big else '-'}: {serial})"
     else:
-        hint = "the last 4 characters of this computer's serial number"
+        where = f"this computer's serial ({serial})"
     code = "WIPE " + (serial or "NONE")[-4:].upper()
-    ui.say(f"To start, type WIPE followed by {hint}.")
-    v = ui.ask("> ").strip().upper()
-    if v != code:
-        ui.error("That doesn't match. Wipe cancelled.")
+    ui.say(f"To start, type  {color(code, BOLD)}   (the last 4 characters of {where}).")
+    for _ in range(3):
+        v = " ".join(ui.ask("Type it here, or press Enter to cancel: ").split()).upper()
+        if v == code:
+            break
+        if not v:
+            ui.error("Wipe cancelled.")
+            ui.pause()
+            return False
+        ui.error(f"That doesn't match {code}. Try again.")
+    else:
+        ui.error("Wipe cancelled.")
         ui.pause()
         return False
     return True
