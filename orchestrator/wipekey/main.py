@@ -133,7 +133,6 @@ def unlock_store(ctx):
             s.write_id(ctx.stick.uuid)
         elif ident.get("key_fingerprint") and ident["key_fingerprint"] != s.fingerprint:
             raise SystemExit("Signing key does not match this stick's ID file. Refusing to continue.")
-    ctx.log.attach(s.p("journal", f"session-{utcnow().strftime('%Y%m%dT%H%M%SZ')}.log"))
     cfg = s.p("config/wipekey.json")
     if os.path.exists(cfg):
         raw = open(cfg, "rb").read()
@@ -142,6 +141,7 @@ def unlock_store(ctx):
             ctx.org.update(json.loads(raw.decode("utf-8")))
         except ValueError:
             ctx.warnings.append("config/wipekey.json is not valid JSON; using defaults.")
+    s.set_utc_offset(ctx.org.get("utc_offset_hours"))
     ctx.approved = approvedmod.load(ctx.runner, s.p("config/approved_models.json"),
                                     s.p("config/approved_models.json.sig"))
     ctx.models_sha256 = ctx.approved.sha256
@@ -303,7 +303,7 @@ def save_inventory(ctx):
            "excluded": [{"name": d.name, "model": d.model, "serial": d.serial, "external": d.external_reason,
                          "never_target": d.never_target} for d in ctx.drives if not d.is_target_candidate],
            "warnings": ctx.warnings, "blocks": ctx.blocks}
-    day = inv["issued_utc"][:10]
+    day = ctx.store.local_day(inv["issued_utc"])
     tag = re.sub(r"[^A-Za-z0-9_-]", "_", ctx.host.get("serial") or "unknown")[:40]
     rel = f"reports/{day}/inventory-{tag}-{utcnow().strftime('%H%M%S')}.json"
     try:
@@ -519,8 +519,9 @@ def session(ui, log, runner):
         ui.ask("\nPress Enter to scan again. ")
         return "again"
     unlock_store(ctx)
+    check_clock(ctx)  # before anything is written with a timestamp
+    ctx.log.attach(ctx.store.p("journal", f"session-{utcnow().strftime('%Y%m%dT%H%M%SZ')}.log"))
     resume_incomplete(ctx)
-    check_clock(ctx)
     ask_operator(ctx)
     analyse(ctx, dmi_info)
     while True:

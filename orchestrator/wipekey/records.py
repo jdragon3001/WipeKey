@@ -1,5 +1,6 @@
 """CERTS partition: mount, signing key, certificates, host records, CSV, journal. One writer (a lock)."""
 import csv
+import datetime
 import hashlib
 import io
 import json
@@ -42,6 +43,7 @@ class Store:
         self.lock = threading.Lock()
         self.mounted = False
         self.pubkey_raw = None
+        self.utc_offset_hours = 0.0
 
     # ---- mount -------------------------------------------------------------
     def mount(self):
@@ -50,8 +52,10 @@ class Store:
             self.mounted = True
             return
         self.runner.run(["fsck.vfat", "-a", "-w", self.node], timeout=300)
-        r = self.runner.run(["mount", "-t", "vfat", "-o",
-                             "rw,nosuid,nodev,noexec,noatime,utf8,shortname=mixed", self.node, MOUNT])
+        # FAT stores local time; Windows/macOS show it as-is, so write the operator's local time.
+        opts = "rw,nosuid,nodev,noexec,noatime,utf8,shortname=mixed"
+        opts += f",time_offset={int(round(self.utc_offset_hours * 60))}"
+        r = self.runner.run(["mount", "-t", "vfat", "-o", opts, self.node, MOUNT])
         if not r.ok:
             raise StoreError(f"could not mount CERTS: {r.text.strip()}")
         self.mounted = True
@@ -66,6 +70,26 @@ class Store:
                 return False
         self.mounted = False
         return True
+
+    def set_utc_offset(self, hours):
+        """Use the configured time zone for file times and folder names; remounts if it changed."""
+        try:
+            hours = float(hours or 0)
+        except (TypeError, ValueError):
+            hours = 0.0
+        if hours == self.utc_offset_hours:
+            return
+        self.utc_offset_hours = hours
+        if self.mounted and self.unmount():
+            self.mount()
+
+    def local_day(self, issued_utc):
+        """Folder name (YYYY-MM-DD) for a record, in the operator's local date. Records stay in UTC."""
+        try:
+            t = datetime.datetime.strptime(issued_utc, "%Y-%m-%dT%H:%M:%SZ")
+        except (TypeError, ValueError):
+            return (issued_utc or "unknown")[:10]
+        return (t + datetime.timedelta(hours=self.utc_offset_hours)).strftime("%Y-%m-%d")
 
     def p(self, *parts):
         return os.path.join(MOUNT, *parts)
@@ -177,7 +201,7 @@ class Store:
             digest = self._seal(record, st)
             data = json.dumps(record, indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8")
             if kind == "cert":
-                day = record["certificate"]["issued_utc"][:10]
+                day = self.local_day(record["certificate"]["issued_utc"])
                 rel = f"reports/{day}/{record['certificate']['cert_id']}"
             else:
                 rel = f"hosts/{record['host_record_id']}"

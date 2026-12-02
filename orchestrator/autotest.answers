@@ -1,7 +1,7 @@
 # Answers for the QEMU end-to-end test (wipekey.autotest); one line per prompt, in order.
 # organization name, UTC offset
 QEMU Test Org
-0
+-6
 # clock correct?, operator
 y
 QEMU Tester

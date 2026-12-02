@@ -225,6 +225,17 @@ class TestWipingScreen(unittest.TestCase):
         self.assertTrue(any("plug the charger in now" in str(a) for a in out))
 
 
+class TestLocalDay(unittest.TestCase):
+    def test_folder_uses_local_date(self):
+        s = records.Store(Runner(lambda m: None), lambda m: None, "/dev/null")
+        self.assertEqual(s.local_day("2026-12-02T03:37:00Z"), "2026-12-02")
+        s.utc_offset_hours = -6.0
+        self.assertEqual(s.local_day("2026-12-02T03:37:00Z"), "2026-12-01")
+        s.utc_offset_hours = 5.5
+        self.assertEqual(s.local_day("2026-12-01T20:00:00Z"), "2026-12-02")
+        self.assertEqual(s.local_day("garbage"), "garbage")
+
+
 class TestRunnerSafety(unittest.TestCase):
     def setUp(self):
         self.r = Runner(lambda m: None)
