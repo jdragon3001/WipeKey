@@ -111,16 +111,9 @@ class Store:
 
     # ---- key ---------------------------------------------------------------
     KEY = "keys/signing.key"
-    OLD_KEY = "keys/signing.key.enc"  # PIN-protected key from early test builds
 
     def has_key(self):
         return os.path.exists(self.p(self.KEY))
-
-    def has_old_key(self):
-        return os.path.exists(self.p(self.OLD_KEY))
-
-    def records_issued(self):
-        return self.state().get("records_issued", 0)
 
     def create_key(self):
         r = self.runner.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", self.p(self.KEY)])
@@ -129,24 +122,6 @@ class Store:
         os.sync()
         if not self.load_key():
             raise StoreError("created signing key can't be read back")
-
-    def convert_old_key(self, pin):
-        """Re-save an old PIN-protected key without the PIN. False if the PIN is wrong."""
-        r = self.runner.run(["openssl", "pkey", "-in", self.p(self.OLD_KEY), "-passin", "env:WK_PIN",
-                             "-out", self.p(self.KEY)], env={"WK_PIN": pin}, secrets=[pin])
-        if not r.ok:
-            self.log("old key conversion failed: " + r.text[-300:])
-            if os.path.exists(self.p(self.KEY)):
-                os.unlink(self.p(self.KEY))
-            return False
-        os.unlink(self.p(self.OLD_KEY))
-        os.sync()
-        return True
-
-    def discard_old_key(self):
-        for rel in (self.OLD_KEY, "keys/signing.pub.pem"):
-            if os.path.exists(self.p(rel)):
-                os.unlink(self.p(rel))
 
     def load_key(self):
         r = self.runner.run(["openssl", "pkey", "-in", self.p(self.KEY), "-pubout", "-outform", "DER"], binary=True)

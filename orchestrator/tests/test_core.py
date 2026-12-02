@@ -190,6 +190,26 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(plan.weakest(["PURGE", "FAIL"]), "FAIL")
 
 
+class TestBattery(unittest.TestCase):
+    def drive(self, name, first_action):
+        from types import SimpleNamespace
+        p = plan.Plan()
+        p.alternatives = [plan.Alternative(plan.PURGE, "t", [plan.Action(first_action, "d")], 10)]
+        return SimpleNamespace(name=name, plan=p)
+
+    def test_rules(self):
+        from wipekey import preflight
+        fw, ow = self.drive("nvme0", "nvme_sanitize"), self.drive("sda", "overwrite")
+        self.assertIsNone(preflight.battery_check([fw], (True, True, 50)))       # charger in
+        self.assertIsNone(preflight.battery_check([ow], (None, False, None)))    # desktop
+        r = preflight.battery_check([fw], (False, True, 60))
+        self.assertFalse(r["override"])                                          # firmware erase, enough charge
+        self.assertTrue(preflight.battery_check([fw], (False, True, 15))["override"])   # low battery
+        r = preflight.battery_check([fw, ow], (False, True, 90))
+        self.assertTrue(r["override"])                                           # overwrite planned
+        self.assertIn("sda", r["message"])
+
+
 class TestRunnerSafety(unittest.TestCase):
     def setUp(self):
         self.r = Runner(lambda m: None)
@@ -356,25 +376,6 @@ def _openssl_ed25519():
 @unittest.skipUnless(_openssl_ed25519(), "openssl without Ed25519")
 class TestSigningChain(unittest.TestCase):
     """Sign real records with the Store (openssl) and check them with verify-cert.py."""
-
-    def test_old_pin_key_converts(self):
-        tmp = tempfile.mkdtemp()
-        try:
-            records.MOUNT = tmp
-            for sub in ("wipekey", "keys"):
-                os.makedirs(os.path.join(tmp, sub))
-            s = records.Store(Runner(lambda m: None), lambda m: None, "/dev/null")
-            subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-aes-256-cbc", "-pass", "pass:123456",
-                            "-out", s.p(s.OLD_KEY)], check=True, capture_output=True)
-            self.assertTrue(s.has_old_key() and not s.has_key())
-            self.assertFalse(s.convert_old_key("000000"))
-            self.assertFalse(s.has_key())
-            self.assertTrue(s.convert_old_key("123456"))
-            self.assertTrue(s.has_key() and not s.has_old_key())
-            self.assertTrue(s.load_key())
-            self.assertEqual(len(bytes.fromhex(s.sign(b"x"))), 64)
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_chain(self):
         tmp = tempfile.mkdtemp()

@@ -16,18 +16,49 @@ def pci_devices():
 
 
 def power():
-    """(on_ac, has_battery)"""
-    on_ac, has_batt = None, False
+    """(on_ac, has_battery, battery_pct or None)"""
+    on_ac, has_batt, pcts = None, False, []
     for p in glob.glob("/sys/class/power_supply/*"):
         t = rd(p + "/type")
         if t == "Battery" and rd(p + "/present", "1") == "1":
             has_batt = True
+            c = rd(p + "/capacity")
+            if c.isdigit():
+                pcts.append(int(c))
         elif t in ("Mains", "USB", "USB_PD", "USB_C"):
             if rd(p + "/online") == "1":
                 on_ac = True
             elif on_ac is None:
                 on_ac = False
-    return on_ac, has_batt
+    return on_ac, has_batt, (min(pcts) if pcts else None)
+
+
+BATTERY_LOW_PCT = 20
+
+
+def battery_check(targets, pw=None):
+    """None when on mains (or no battery). Otherwise {"pct", "override", "message"}.
+
+    A power cut mid-erase is recoverable (sanitize restarts, our ATA password is journaled), so battery is
+    allowed. Overwrites can run for hours and a low battery may not last a firmware erase, so those two cases
+    need the operator to type an override."""
+    on_ac, has_batt, pct = pw or power()
+    if not has_batt or on_ac is not False:
+        return None
+    slow = [d.name for d in targets
+            if d.plan and d.plan.alternatives and d.plan.alternatives[0].actions
+            and d.plan.alternatives[0].actions[0].kind == "overwrite"]
+    low = pct is not None and pct < BATTERY_LOW_PCT
+    level = f"{pct}%" if pct is not None else "unknown level"
+    if low:
+        msg = f"On battery at {level}. Plug in the charger; the battery may die mid-erase."
+    elif slow:
+        msg = (f"On battery ({level}) and {', '.join(slow)} will be overwritten, which can take hours. "
+               "Plug in the charger.")
+    else:
+        return {"pct": pct, "override": False,
+                "message": f"On battery ({level}). Firmware erases are quick; plugging in is still safer."}
+    return {"pct": pct, "override": True, "message": msg + " (To go ahead anyway you'll type ON BATTERY.)"}
 
 
 def check_platform(dmi, runner):
@@ -50,9 +81,6 @@ def check_platform(dmi, runner):
     if hw_raid:
         warns.append("A hardware RAID controller is present. Drives behind it can't be erased directly; set it "
                      "to HBA/IT mode or move the drives.")
-    on_ac, has_batt = power()
-    if has_batt and on_ac is False:
-        blocks.append("Laptop is on battery. Plug in the charger: an erase must not lose power.")
     return blocks, warns
 
 

@@ -110,20 +110,6 @@ def unlock_store(ctx):
     ident = s.read_id()
     if ident and ident.get("ventoy_uuid") and ctx.stick.uuid and ident["ventoy_uuid"] != ctx.stick.uuid:
         raise SystemExit("This CERTS partition belongs to a different stick (ID mismatch). Refusing to continue.")
-    if not s.has_key() and s.has_old_key():
-        if s.records_issued():
-            ui.header("One-time key update")
-            ui.say("WipeKey no longer uses a PIN. Enter the old PIN one last time to keep this stick's key")
-            ui.say("(certificates already on the stick were signed with it).\n")
-            for _ in range(5):
-                if s.convert_old_key(ui.ask("Old PIN: ", secret=True).strip()):
-                    break
-                ui.error("Wrong PIN.")
-            else:
-                raise SystemExit("Could not convert the old key.")
-        else:
-            s.discard_old_key()  # nothing was ever signed with it
-            ident = None
     if not s.has_key():
         ui.header("First-time setup of this stick")
         ui.say("Creating this stick's signing key...")
@@ -261,6 +247,9 @@ def analyse(ctx, dmi_info):
     b, w = preflight.check_platform(dmi_info, ctx.runner)
     ctx.blocks = b + preflight.check_drives(ctx.targets)
     ctx.warnings += w
+    bat = preflight.battery_check(ctx.targets)
+    if bat:
+        ctx.warnings.append(bat["message"])
 
 
 def show_inventory(ctx):
@@ -374,6 +363,15 @@ def confirm(ctx):
     ui.say(color("EVERYTHING ON THE DRIVES ABOVE WILL BE PERMANENTLY DESTROYED.", RED))
     if ctx.runner.dry_run:
         ui.say(color("(Dry run: commands are only printed.)", YELLOW))
+    bat = preflight.battery_check(ctx.targets)
+    if bat and bat["override"]:
+        ui.say(color(bat["message"].split(" (To go")[0], RED))
+        if ui.ask("Type ON BATTERY to wipe without the charger (Enter to cancel): ").strip().upper() != "ON BATTERY":
+            ui.error("Wipe cancelled. Plug in the charger and choose W again.")
+            ui.pause()
+            return False
+    ctx.host["power_at_start"] = ("battery " + (f"{bat['pct']}%" if bat["pct"] is not None else "unknown")
+                                  + (" (operator override)" if bat["override"] else "")) if bat else "mains"
     serial = ctx.host.get("serial")
     if is_placeholder(serial):
         big = max(ctx.targets, key=lambda d: d.size, default=None)
@@ -408,7 +406,7 @@ def run_jobs(ctx):
         w.start()
     t0 = time.time()
     while any(w.is_alive() for w in workers):
-        on_ac, batt = preflight.power()
+        on_ac, batt, pct = preflight.power()
         if ctx.ui.script is None:
             ui.header("Wiping", f"Asset {ctx.asset_tag}   elapsed {int(time.time() - t0) // 60} min"
                       + (color("   DRY RUN", YELLOW) if ctx.runner.dry_run else ""))
@@ -416,7 +414,9 @@ def run_jobs(ctx):
                 pct = f"{100 * w.frac:5.1f}%" if w.frac is not None else "      "
                 ui.say(f"{w.d.name:9} {w.d.model[:26]:26} {pct}  {w.result and result(w.result) or ''} {w.status}")
             if batt and on_ac is False:
-                ui.say(color("\nPOWER LOST: plug the charger back in now.", RED))
+                low = pct is not None and pct < preflight.BATTERY_LOW_PCT
+                ui.say(color(f"\nOn battery ({pct if pct is not None else '?'}%)"
+                             + (": plug the charger in now." if low else "."), RED if low else YELLOW))
             ui.say("\nFirmware erases can't be stopped once started. Don't power off.")
         time.sleep(2)
     ctx.runner.disarm()
