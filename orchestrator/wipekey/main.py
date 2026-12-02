@@ -63,7 +63,7 @@ class Ctx:
     def org_block(self):
         return {"name": self.org.get("name"), "address": self.org.get("address"),
                 "contact": self.org.get("contact"), "location": self.org.get("location"),
-                "operator": self.operator}
+                "utc_offset_hours": self.org.get("utc_offset_hours"), "operator": self.operator}
 
     def journal_drive(self, d, state=None, event=None, data=None, **kv):
         if not self.journal:
@@ -458,7 +458,7 @@ def finish(ctx, workers):
     v = ui.ask("Type the numbers that apply, separated by commas (Enter for none): ").strip()
     picked = [BIOS_CHANGES[int(x) - 1] for x in re.findall(r"\d+", v) if 1 <= int(x) <= len(BIOS_CHANGES)]
     host = {"schema": "wipekey.host/1", "host_record_id": ctx.host["host_record_id"], "issued_utc": iso(),
-            "session_id": ctx.session_id, "host": ctx.host, "operator": ctx.operator,
+            "session_id": ctx.session_id, "org": ctx.org_block(), "host": ctx.host, "operator": ctx.operator,
             "drive_count_entered": len(ctx.targets), "drives_detected": len(ctx.targets),
             "drives": [{"model": w.d.model, "serial": w.d.serial, "capacity_bytes": w.d.size, "result": w.result,
                         "reason": w.reason, "cert_id": w.cert_id if w.cert_rel else None} for w in workers],

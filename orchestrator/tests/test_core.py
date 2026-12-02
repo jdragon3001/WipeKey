@@ -369,6 +369,15 @@ class TestRecords(unittest.TestCase):
         b = pdf.render(rec)
         self.assertTrue(b.startswith(b"%PDF-1.4") and b.rstrip().endswith(b"%%EOF"))
         self.assertRegex(b, rb"/Count [2-9]")
+        # every result, sparse records (an INCOMPLETE record has almost nothing), and a computer summary
+        for res in ("PURGE", "CLEAR", "FAIL", "INCOMPLETE", "weird"):
+            sparse = {"certificate": {"cert_id": "c"}, "policy": {"achieved": res, "reason": "r"}}
+            self.assertTrue(pdf.render(sparse).startswith(b"%PDF"))
+        host = {"host_result": "CLEAR", "host_record_id": "h", "issued_utc": "2026-01-01T00:00:00Z",
+                "org": {"utc_offset_hours": -6}, "drives": [{"result": "FAIL", "model": "m" * 80, "reason": "x"}],
+                "bios_changes": ["Turned Secure Boot off"], "integrity": {"signature": "ab" * 64}}
+        self.assertRegex(pdf.render(host, "host"), rb"/Count 1 ")
+        self.assertEqual(pdf.when("2026-12-02T04:09:00Z", -6), "Dec 1, 2026 10:09 PM (UTC-6)\n2026-12-02 04:09 UTC")
 
 
 def load_verify_cert():
