@@ -1,16 +1,24 @@
-"""CERTS partition: mount, signing key, certificates, host records, CSV, journal. One writer (a lock)."""
+"""CERTS partition: mount, signing key, certificates, computer summaries, CSV, journal. One writer (a lock)."""
 import csv
 import datetime
 import hashlib
 import io
 import json
 import os
+import re
 import threading
 import uuid
 
 from .util import iso, fsync_dir, rd
 
 MOUNT = "/certs"
+# What a person sees on the CERTS partition: the log, one folder per computer, and one folder to ignore.
+CERTS_DIR = "Certificates"
+CSV_NAME = "Wipe log.csv"
+SYS = "WipeKey system files"
+CONFIG = f"{SYS}/settings.json"
+APPROVED = f"{SYS}/approved_models.json"
+PUBKEY = f"{SYS}/keys/signing.pub.pem"
 CSV_FIELDS = ["issued_utc", "cert_id", "result", "reason", "asset_tag", "host_make", "host_model",
               "host_serial", "drive_model", "drive_serial", "capacity_bytes", "interface", "technique",
               "coverage_pct", "operator", "disposition_note", "supersedes", "record_sha256"]
@@ -18,6 +26,13 @@ CSV_FIELDS = ["issued_utc", "cert_id", "result", "reason", "asset_tag", "host_ma
 
 class StoreError(Exception):
     pass
+
+
+def safe_name(text, limit=90):
+    """A file/folder name that FAT, Windows and macOS all accept."""
+    t = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", str(text or ""))
+    t = re.sub(r"\s+", " ", t).strip().rstrip(". ")
+    return (t[:limit].rstrip(". ") or "unnamed")
 
 
 def canonical(obj):
@@ -59,7 +74,7 @@ class Store:
         if not r.ok:
             raise StoreError(f"could not mount CERTS: {r.text.strip()}")
         self.mounted = True
-        for sub in ("wipekey", "keys", "config", "journal", "reports", "hosts"):
+        for sub in (CERTS_DIR, f"{SYS}/keys", f"{SYS}/journal", f"{SYS}/logs", f"{SYS}/inventory"):
             os.makedirs(self.p(sub), exist_ok=True)
 
     def unmount(self):
@@ -83,13 +98,23 @@ class Store:
         if self.mounted and self.unmount():
             self.mount()
 
-    def local_day(self, issued_utc):
-        """Folder name (YYYY-MM-DD) for a record, in the operator's local date. Records stay in UTC."""
+    def local_time(self, issued_utc):
         try:
             t = datetime.datetime.strptime(issued_utc, "%Y-%m-%dT%H:%M:%SZ")
         except (TypeError, ValueError):
-            return (issued_utc or "unknown")[:10]
-        return (t + datetime.timedelta(hours=self.utc_offset_hours)).strftime("%Y-%m-%d")
+            return None
+        return t + datetime.timedelta(hours=self.utc_offset_hours)
+
+    def local_day(self, issued_utc):
+        """YYYY-MM-DD in the operator's local date. Records themselves stay in UTC."""
+        t = self.local_time(issued_utc)
+        return t.strftime("%Y-%m-%d") if t else (issued_utc or "unknown")[:10]
+
+    def session_folder(self, started_utc, asset_tag, model):
+        """One folder per computer wipe, e.g. '2026-12-01 21h37 - 001319 - HP ProBook 450 G7'."""
+        t = self.local_time(started_utc)
+        when = t.strftime("%Y-%m-%d %Hh%M") if t else (started_utc or "unknown")[:16]
+        return safe_name(" - ".join(x for x in (when, asset_tag, model) if x))
 
     def p(self, *parts):
         return os.path.join(MOUNT, *parts)
@@ -128,13 +153,13 @@ class Store:
             return default
 
     def state(self):
-        return self.read_json("wipekey/state.json", {}) or {}
+        return self.read_json(f"{SYS}/state.json", {}) or {}
 
     def save_state(self, st):
-        self.write_atomic("wipekey/state.json", json.dumps(st, indent=1, sort_keys=True).encode())
+        self.write_atomic(f"{SYS}/state.json", json.dumps(st, indent=1, sort_keys=True).encode())
 
     # ---- key ---------------------------------------------------------------
-    KEY = "keys/signing.key"
+    KEY = f"{SYS}/keys/signing.key"
 
     def has_key(self):
         return os.path.exists(self.p(self.KEY))
@@ -153,8 +178,8 @@ class Store:
             return False
         self.pubkey_raw = r.out[-32:]
         pem = self.runner.run(["openssl", "pkey", "-in", self.p(self.KEY), "-pubout"])
-        if pem.ok and not os.path.exists(self.p("keys/signing.pub.pem")):
-            self.write_atomic("keys/signing.pub.pem", pem.out.encode())
+        if pem.ok and not os.path.exists(self.p(PUBKEY)):
+            self.write_atomic(PUBKEY, pem.out.encode())
         return True
 
     @property
@@ -176,10 +201,10 @@ class Store:
 
     # ---- stick identity -----------------------------------------------------
     def read_id(self):
-        return self.read_json("wipekey/ID")
+        return self.read_json(f"{SYS}/ID")
 
     def write_id(self, ventoy_uuid):
-        self.write_atomic("wipekey/ID", json.dumps({"ventoy_uuid": ventoy_uuid, "key_fingerprint": self.fingerprint,
+        self.write_atomic(f"{SYS}/ID", json.dumps({"ventoy_uuid": ventoy_uuid, "key_fingerprint": self.fingerprint,
                                                     "created_utc": iso()}, indent=1).encode())
 
     # ---- records ---------------------------------------------------------------
@@ -193,29 +218,24 @@ class Store:
         integ["signature"] = self.sign(payload)
         return integ["record_sha256"]
 
-    def issue(self, record, kind="cert"):
-        """Sign, chain and write a record. kind: cert -> reports/<date>/<id>.json; host -> hosts/<id>.json."""
+    def issue(self, record, kind, folder, name):
+        """Sign, chain and write a record as Certificates/<folder>/<name>.json + .pdf. Returns the path written."""
         from . import pdf
         with self.lock:
             st = self.state()
             digest = self._seal(record, st)
             data = json.dumps(record, indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8")
-            if kind == "cert":
-                day = self.local_day(record["certificate"]["issued_utc"])
-                rel = f"reports/{day}/{record['certificate']['cert_id']}"
-            else:
-                rel = f"hosts/{record['host_record_id']}"
-            last_err = None
-            for _ in range(3):
+            base = f"{CERTS_DIR}/{safe_name(folder)}/{safe_name(name)}"
+            rel, n = base, 1
+            while True:
                 try:
                     self.write_excl(rel + ".json", data)
                     break
                 except FileExistsError:
-                    raise
-                except OSError as e:
-                    last_err = e
-            else:
-                raise StoreError(f"could not write {rel}.json: {last_err}")
+                    n += 1
+                    rel = f"{base} ({n})"
+                    if n > 50:
+                        raise StoreError(f"too many records named {base}")
             try:
                 self.write_excl(rel + ".pdf", pdf.render(record, kind))
             except Exception as e:
@@ -239,7 +259,7 @@ class Store:
                "coverage_pct": a.get("coverage_pct"), "operator": rec["org"].get("operator"),
                "disposition_note": rec.get("disposition_note"), "supersedes": c.get("supersedes"),
                "record_sha256": rec["integrity"]["record_sha256"]}
-        path = self.p("log.csv")
+        path = self.p(CSV_NAME)
         new = not os.path.exists(path)
         buf = io.StringIO()
         w = csv.DictWriter(buf, fieldnames=CSV_FIELDS, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
@@ -254,18 +274,18 @@ class Store:
     # ---- journal ------------------------------------------------------------------
     def journal_write(self, j):
         with self.lock:
-            self.write_atomic(f"journal/{j['session_id']}.json",
+            self.write_atomic(f"{SYS}/journal/{j['session_id']}.json",
                               json.dumps(j, indent=1, sort_keys=True, default=str).encode())
 
     def open_journals(self):
         out = []
         try:
-            names = sorted(os.listdir(self.p("journal")))
+            names = sorted(os.listdir(self.p(SYS, "journal")))
         except OSError:
             return out
         for n in names:
             if n.endswith(".json"):
-                j = self.read_json(f"journal/{n}")
+                j = self.read_json(f"{SYS}/journal/{n}")
                 if j and not j.get("closed"):
                     out.append(j)
         return out

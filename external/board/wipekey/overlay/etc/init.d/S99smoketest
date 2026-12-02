@@ -12,7 +12,7 @@ if grep -q "wipekey.autotest" /proc/cmdline && [ "$(cat /sys/class/dmi/id/sys_ve
     C=$(blkid -L CERTS)
     mkdir -p /mnt/c
     if [ -n "$C" ] && mount -o ro "$C" /mnt/c; then
-        { echo "--- log.csv"; cat /mnt/c/log.csv; echo "--- files"; find /mnt/c -type f | sort; } > /dev/ttyS0 2>&1
+        { echo "--- Wipe log.csv"; cat "/mnt/c/Wipe log.csv"; echo "--- files"; find /mnt/c -type f | sort; } > /dev/ttyS0 2>&1
         umount /mnt/c
     fi
     echo "WIPEKEY-E2E: DONE" > /dev/ttyS0

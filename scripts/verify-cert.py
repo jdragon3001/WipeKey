@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify WipeKey certificates and the per-stick hash chain. Standard library only (runs on any PC with Python 3).
 
-    python3 verify-cert.py E:\\                 # a CERTS drive (uses keys/signing.pub.pem on it)
+    python3 verify-cert.py E:\\                 # a CERTS drive (uses the public key in "WipeKey system files")
     python3 verify-cert.py CERTS/ --pubkey trusted.pem   # check against a key from the key registry
 
 Exit code 0 = every record verified and the chain is unbroken.
@@ -107,14 +107,11 @@ def load_pub(path):
 
 
 def check(root, pubkey_path=None):
-    pub = load_pub(pubkey_path or os.path.join(root, "keys", "signing.pub.pem"))
+    pub = load_pub(pubkey_path or os.path.join(root, "WipeKey system files", "keys", "signing.pub.pem"))
     fp = hashlib.sha256(pub).hexdigest()
-    files = sorted(glob.glob(os.path.join(root, "reports", "*", "*.json"))
-                   + glob.glob(os.path.join(root, "hosts", "*.json")))
+    files = sorted(glob.glob(os.path.join(root, "Certificates", "*", "*.json")))
     recs, bad = {}, 0
     for f in files:
-        if os.path.basename(f).startswith("inventory-"):
-            continue
         with open(f, encoding="utf-8") as fh:
             rec = json.load(fh)
         integ = rec.get("integrity", {})

@@ -46,7 +46,9 @@ class DriveJob(threading.Thread):
         self.status = "writing certificate"
         if self.result != "DRY-RUN":
             try:
-                self.cert_rel = self.ctx.store.issue(cert_record(self.ctx, self), "cert")
+                d = self.d
+                self.cert_rel = self.ctx.store.issue(cert_record(self.ctx, self), "cert", self.ctx.cert_folder,
+                                                     f"{d.name} {d.model} {d.serial} - {self.result}")
             except Exception as e:
                 self.cert_error = str(e)
                 self.ctx.log(f"{self.d.name}: CERTIFICATE NOT WRITTEN: {e}")

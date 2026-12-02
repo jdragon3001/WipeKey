@@ -48,6 +48,7 @@ class Ctx:
         self.disposition = None
         self.session_id = None
         self.journal = None
+        self.cert_folder = None
         self.jlock = threading.Lock()
         self.org = dict(DEFAULT_ORG)
         self.supersedes = {}
@@ -115,7 +116,7 @@ def unlock_store(ctx):
         ui.say("Creating this stick's signing key...")
         s.create_key()
         s.write_id(ctx.stick.uuid)
-        if not os.path.exists(s.p("config/wipekey.json")):
+        if not os.path.exists(s.p(records.CONFIG)):
             cfg = dict(DEFAULT_ORG)
             cfg["name"] = ui.ask("Organization name (printed on certificates): ").strip() or cfg["name"]
             while True:
@@ -125,7 +126,7 @@ def unlock_store(ctx):
                     break
                 except ValueError:
                     ui.error("Type a number like -5 or 1.")
-            s.write_atomic("config/wipekey.json", json.dumps(cfg, indent=1).encode())
+            s.write_atomic(records.CONFIG, json.dumps(cfg, indent=1).encode())
     else:
         if not s.load_key():
             raise SystemExit("This stick's signing key can't be read. Refusing to continue.")
@@ -133,29 +134,22 @@ def unlock_store(ctx):
             s.write_id(ctx.stick.uuid)
         elif ident.get("key_fingerprint") and ident["key_fingerprint"] != s.fingerprint:
             raise SystemExit("Signing key does not match this stick's ID file. Refusing to continue.")
-    cfg = s.p("config/wipekey.json")
+    cfg = s.p(records.CONFIG)
     if os.path.exists(cfg):
         raw = open(cfg, "rb").read()
         ctx.config_sha256 = hashlib.sha256(raw).hexdigest()
         try:
             ctx.org.update(json.loads(raw.decode("utf-8")))
         except ValueError:
-            ctx.warnings.append("config/wipekey.json is not valid JSON; using defaults.")
+            ctx.warnings.append("The settings file on the stick is not valid JSON; using defaults.")
     s.set_utc_offset(ctx.org.get("utc_offset_hours"))
-    ctx.approved = approvedmod.load(ctx.runner, s.p("config/approved_models.json"),
-                                    s.p("config/approved_models.json.sig"))
+    ctx.approved = approvedmod.load(ctx.runner, s.p(records.APPROVED), s.p(records.APPROVED + ".sig"))
     ctx.models_sha256 = ctx.approved.sha256
     ctx.supersedes = (s.state().get("last_cert_by_drive") or {})
 
 
 def resume_incomplete(ctx):
-    open_j = []
-    for j in ctx.store.open_journals():
-        if j.get("dry_run"):  # nothing was written to any drive
-            j["closed"], j["closed_reason"] = True, "dry run; closed on " + iso()
-            ctx.store.journal_write(j)
-        else:
-            open_j.append(j)
+    open_j = ctx.store.open_journals()
     if not open_j:
         return
     ui = ctx.ui
@@ -165,8 +159,10 @@ def resume_incomplete(ctx):
             if e.get("state") == "done":
                 continue
             rec = jobs.incomplete_record(ctx, j, key, e)
+            folder = j.get("cert_folder") or ctx.store.session_folder(
+                j.get("started_utc"), j.get("asset_tag"), (j.get("host") or {}).get("model"))
             try:
-                ctx.store.issue(rec, "cert")
+                ctx.store.issue(rec, "cert", folder, f"{e.get('label')} - INCOMPLETE")
                 ui.say(f"{result('INCOMPLETE')}  {e.get('label')}  (was: {e.get('state')})")
             except Exception as ex:
                 ui.error(f"could not write INCOMPLETE record for {e.get('label')}: {ex}")
@@ -295,6 +291,7 @@ def show_inventory(ctx):
 
 
 def save_inventory(ctx):
+    """Snapshot of what was detected and planned, saved when a real wipe starts."""
     inv = {"schema": "wipekey.inventory/1", "issued_utc": iso(), "host": ctx.host, "operator": ctx.operator,
            "wipekey_build_id": ctx.build_id,
            "drives": [{"name": d.name, "model": d.model, "serial": d.serial, "firmware": d.firmware,
@@ -303,14 +300,11 @@ def save_inventory(ctx):
            "excluded": [{"name": d.name, "model": d.model, "serial": d.serial, "external": d.external_reason,
                          "never_target": d.never_target} for d in ctx.drives if not d.is_target_candidate],
            "warnings": ctx.warnings, "blocks": ctx.blocks}
-    day = ctx.store.local_day(inv["issued_utc"])
-    tag = re.sub(r"[^A-Za-z0-9_-]", "_", ctx.host.get("serial") or "unknown")[:40]
-    rel = f"reports/{day}/inventory-{tag}-{utcnow().strftime('%H%M%S')}.json"
     try:
-        ctx.store.write_excl(rel, json.dumps(inv, indent=1, default=str).encode())
-        return rel
+        ctx.store.write_excl(f"{records.SYS}/inventory/{ctx.cert_folder}.json",
+                             json.dumps(inv, indent=1, default=str).encode())
     except OSError as e:
-        ctx.ui.error(f"could not save inventory: {e}")
+        ctx.log(f"could not save inventory: {e}")
 
 
 def try_unfreeze(ctx):
@@ -413,10 +407,14 @@ def run_jobs(ctx):
     ui = ctx.ui
     ctx.session_id = f"{utcnow().strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
     ctx.host["host_record_id"] = str(uuid.uuid4())
-    ctx.journal = {"session_id": ctx.session_id, "started_utc": iso(), "host": ctx.host,
-                   "operator": ctx.operator, "asset_tag": ctx.asset_tag, "drives": {}, "closed": False,
-                   "dry_run": ctx.runner.dry_run}
-    ctx.store.journal_write(ctx.journal)
+    started = iso()
+    ctx.cert_folder = ctx.store.session_folder(started, ctx.asset_tag, ctx.host.get("model"))
+    if not ctx.runner.dry_run:  # a dry run writes nothing to CERTS except its session log
+        ctx.journal = {"session_id": ctx.session_id, "started_utc": started, "host": ctx.host,
+                       "operator": ctx.operator, "asset_tag": ctx.asset_tag, "drives": {}, "closed": False,
+                       "cert_folder": ctx.cert_folder}
+        ctx.store.journal_write(ctx.journal)
+        save_inventory(ctx)
     # Ctrl+C / Ctrl+Z / Ctrl+\ must not kill running erases (children inherit "ignore").
     old = {sig: signal.signal(sig, signal.SIG_IGN) for sig in (signal.SIGINT, signal.SIGTSTP, signal.SIGQUIT)}
     ctx.runner.arm(ctx.targets)
@@ -467,7 +465,7 @@ def finish(ctx, workers):
             "host_result": host_res, "bios_changes": picked, "disposition_note": ctx.disposition,
             "wipekey_build_id": ctx.build_id, "integrity": {}}
     try:
-        ctx.store.issue(host, "host")
+        ctx.store.issue(host, "host", ctx.cert_folder, f"Computer summary - {host_res}")
     except Exception as e:
         ui.error(f"Host record not written: {e}")
     ctx.journal["closed"] = True
@@ -520,15 +518,12 @@ def session(ui, log, runner):
         return "again"
     unlock_store(ctx)
     check_clock(ctx)  # before anything is written with a timestamp
-    ctx.log.attach(ctx.store.p("journal", f"session-{utcnow().strftime('%Y%m%dT%H%M%SZ')}.log"))
+    ctx.log.attach(ctx.store.p(records.SYS, "logs", f"session-{utcnow().strftime('%Y%m%dT%H%M%SZ')}.log"))
     resume_incomplete(ctx)
     ask_operator(ctx)
     analyse(ctx, dmi_info)
     while True:
         show_inventory(ctx)
-        inv = save_inventory(ctx)
-        if inv:
-            ui.say(f"\nInventory saved to CERTS/{inv}")
         try_unfreeze(ctx)
         ui.say("")
         choices = "[W]ipe these drives   [R]escan   [Q]uit (safe to power off)"

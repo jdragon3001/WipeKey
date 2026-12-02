@@ -407,22 +407,26 @@ class TestSigningChain(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         try:
             records.MOUNT = tmp
-            for sub in ("wipekey", "keys", "config", "journal", "reports", "hosts"):
-                os.makedirs(os.path.join(tmp, sub))
             s = records.Store(Runner(lambda m: None), lambda m: None, "/dev/null")
+            for sub in (records.CERTS_DIR, records.SYS + "/keys"):
+                os.makedirs(os.path.join(tmp, sub))
             s.create_key()
             self.assertTrue(s.load_key())
+            folder = s.session_folder("2026-11-30T03:00:00Z", "A/1", "HP ProBook 450 G7")
+            self.assertEqual(folder, "2026-11-30 03h00 - A_1 - HP ProBook 450 G7")
             for i in range(3):
                 rec = {"certificate": {"cert_id": f"id{i}", "issued_utc": "2026-11-30T00:00:00Z"},
                        "org": {"operator": "op"}, "host": {}, "drive": {"model": "m", "serial": f"s{i}"},
                        "policy": {"achieved": "PURGE", "standard_refs": []}, "operation": {"technique": "t"},
                        "assurance": {"coverage_pct": 100.0}, "integrity": {}}
-                s.issue(rec, "cert")
+                s.issue(rec, "cert", folder, "nvme0 m s - PURGE")   # same name 3x -> " (2)", " (3)"
+            d = os.path.join(tmp, records.CERTS_DIR, folder)
+            self.assertEqual(sorted(os.listdir(d)), sorted(
+                f"nvme0 m s - PURGE{sfx}.{ext}" for sfx in ("", " (2)", " (3)") for ext in ("json", "pdf")))
             vc = load_verify_cert()
             self.assertTrue(vc.check(tmp))
             # tamper with one record -> verification fails
-            day = os.path.join(tmp, "reports", "2026-11-30")
-            f = os.path.join(day, "id1.json")
+            f = os.path.join(d, "nvme0 m s - PURGE (2).json")
             with open(f) as fh:
                 txt = fh.read().replace('"PURGE"', '"CLEAR"')
             with open(f, "w") as fh:
@@ -432,9 +436,9 @@ class TestSigningChain(unittest.TestCase):
             with open(f, "w") as fh:
                 fh.write(txt.replace('"CLEAR"', '"PURGE"'))
             self.assertTrue(vc.check(tmp))
-            os.unlink(os.path.join(day, "id1.json"))
+            os.unlink(f)
             self.assertFalse(vc.check(tmp))
-            with open(os.path.join(tmp, "log.csv")) as fh:
+            with open(os.path.join(tmp, records.CSV_NAME)) as fh:
                 self.assertEqual(len(fh.read().strip().splitlines()), 4)
         finally:
             shutil.rmtree(tmp)
