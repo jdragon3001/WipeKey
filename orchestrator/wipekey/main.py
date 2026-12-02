@@ -149,7 +149,13 @@ def unlock_store(ctx):
 
 
 def resume_incomplete(ctx):
-    open_j = ctx.store.open_journals()
+    open_j = []
+    for j in ctx.store.open_journals():
+        if j.get("dry_run"):  # nothing was written to any drive
+            j["closed"], j["closed_reason"] = True, "dry run; closed on " + iso()
+            ctx.store.journal_write(j)
+        else:
+            open_j.append(j)
     if not open_j:
         return
     ui = ctx.ui
@@ -388,12 +394,28 @@ def confirm(ctx):
     return True
 
 
+def wiping_screen(ctx, workers, t0, power):
+    ui = ctx.ui
+    on_ac, batt, batt_pct = power
+    ui.header("Wiping", f"Asset {ctx.asset_tag}   elapsed {int(time.time() - t0) // 60} min"
+              + (color("   DRY RUN", YELLOW) if ctx.runner.dry_run else ""))
+    for w in workers:
+        prog = f"{100 * w.frac:5.1f}%" if w.frac is not None else "      "
+        ui.say(f"{w.d.name:9} {w.d.model[:26]:26} {prog}  {w.result and result(w.result) or ''} {w.status}")
+    if batt and on_ac is False:
+        low = batt_pct is not None and batt_pct < preflight.BATTERY_LOW_PCT
+        ui.say(color(f"\nOn battery ({batt_pct if batt_pct is not None else '?'}%)"
+                     + (": plug the charger in now." if low else "."), RED if low else YELLOW))
+    ui.say("\nFirmware erases can't be stopped once started. Don't power off.")
+
+
 def run_jobs(ctx):
     ui = ctx.ui
     ctx.session_id = f"{utcnow().strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
     ctx.host["host_record_id"] = str(uuid.uuid4())
     ctx.journal = {"session_id": ctx.session_id, "started_utc": iso(), "host": ctx.host,
-                   "operator": ctx.operator, "asset_tag": ctx.asset_tag, "drives": {}, "closed": False}
+                   "operator": ctx.operator, "asset_tag": ctx.asset_tag, "drives": {}, "closed": False,
+                   "dry_run": ctx.runner.dry_run}
     ctx.store.journal_write(ctx.journal)
     # Ctrl+C / Ctrl+Z / Ctrl+\ must not kill running erases (children inherit "ignore").
     old = {sig: signal.signal(sig, signal.SIG_IGN) for sig in (signal.SIGINT, signal.SIGTSTP, signal.SIGQUIT)}
@@ -405,18 +427,11 @@ def run_jobs(ctx):
         w.start()
     t0 = time.time()
     while any(w.is_alive() for w in workers):
-        on_ac, batt, pct = preflight.power()
         if ctx.ui.script is None:
-            ui.header("Wiping", f"Asset {ctx.asset_tag}   elapsed {int(time.time() - t0) // 60} min"
-                      + (color("   DRY RUN", YELLOW) if ctx.runner.dry_run else ""))
-            for w in workers:
-                pct = f"{100 * w.frac:5.1f}%" if w.frac is not None else "      "
-                ui.say(f"{w.d.name:9} {w.d.model[:26]:26} {pct}  {w.result and result(w.result) or ''} {w.status}")
-            if batt and on_ac is False:
-                low = pct is not None and pct < preflight.BATTERY_LOW_PCT
-                ui.say(color(f"\nOn battery ({pct if pct is not None else '?'}%)"
-                             + (": plug the charger in now." if low else "."), RED if low else YELLOW))
-            ui.say("\nFirmware erases can't be stopped once started. Don't power off.")
+            try:
+                wiping_screen(ctx, workers, t0, preflight.power())
+            except Exception as e:  # a display bug must never stop us waiting for running erases
+                ctx.log(f"wiping screen error: {type(e).__name__}: {e}")
         time.sleep(2)
     ctx.runner.disarm()
     for sig, h in old.items():

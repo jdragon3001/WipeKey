@@ -210,6 +210,21 @@ class TestBattery(unittest.TestCase):
         self.assertIn("sda", r["message"])
 
 
+class TestWipingScreen(unittest.TestCase):
+    def test_draws_on_battery_and_mains(self):
+        from types import SimpleNamespace
+        from wipekey import main as M
+        out = []
+        ui = SimpleNamespace(header=lambda *a: out.append(a), say=lambda *a: out.append(a))
+        ctx = SimpleNamespace(ui=ui, asset_tag="A1", runner=SimpleNamespace(dry_run=True))
+        d = SimpleNamespace(name="nvme0", model="SAMSUNG X")
+        workers = [SimpleNamespace(d=d, frac=0.5, result=None, status="erasing"),
+                   SimpleNamespace(d=d, frac=None, result="PURGE", status="done")]
+        for power in ((False, True, 15), (False, True, 80), (False, True, None), (True, True, 50), (None, False, None)):
+            M.wiping_screen(ctx, workers, 0, power)
+        self.assertTrue(any("plug the charger in now" in str(a) for a in out))
+
+
 class TestRunnerSafety(unittest.TestCase):
     def setUp(self):
         self.r = Runner(lambda m: None)
