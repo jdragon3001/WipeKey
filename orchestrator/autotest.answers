@@ -5,12 +5,12 @@ QEMU Test Org
 # clock correct?, operator
 y
 QEMU Tester
-# menu: wipe; asset tag; drive count; disposition note; typed confirmation (QEMU host serial QEMUHOST1234)
+# menu: wipe; asset tag; drive count; disposition note; typed confirmation
 w
 QEMU-0001
 3
 autotest
-WIPE 1234
+WIPE
 # BIOS changes (none); acknowledge
  
 OK

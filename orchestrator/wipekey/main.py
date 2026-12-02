@@ -372,24 +372,15 @@ def confirm(ctx):
             return False
     ctx.host["power_at_start"] = ("battery " + (f"{bat['pct']}%" if bat["pct"] is not None else "unknown")
                                   + (" (operator override)" if bat["override"] else "")) if bat else "mains"
-    serial = ctx.host.get("serial")
-    if is_placeholder(serial):
-        big = max(ctx.targets, key=lambda d: d.size, default=None)
-        serial = big.serial if big else "NONE"
-        where = f"the largest drive's serial ({big.model if big else '-'}: {serial})"
-    else:
-        where = f"this computer's serial ({serial})"
-    code = "WIPE " + (serial or "NONE")[-4:].upper()
-    ui.say(f"To start, type  {color(code, BOLD)}   (the last 4 characters of {where}).")
     for _ in range(3):
-        v = " ".join(ui.ask("Type it here, or press Enter to cancel: ").split()).upper()
-        if v == code:
+        v = ui.ask("Type WIPE to start, or press Enter to cancel: ").strip().upper()
+        if v == "WIPE":
             break
         if not v:
             ui.error("Wipe cancelled.")
             ui.pause()
             return False
-        ui.error(f"That doesn't match {code}. Try again.")
+        ui.error("Type the word WIPE.")
     else:
         ui.error("Wipe cancelled.")
         ui.pause()
