@@ -40,7 +40,6 @@ class Store:
     def __init__(self, runner, log, node):
         self.runner, self.log, self.node = runner, log, node
         self.lock = threading.Lock()
-        self.pin = None
         self.mounted = False
         self.pubkey_raw = None
 
@@ -111,28 +110,50 @@ class Store:
         self.write_atomic("wipekey/state.json", json.dumps(st, indent=1, sort_keys=True).encode())
 
     # ---- key ---------------------------------------------------------------
-    KEY = "keys/signing.key.enc"
+    KEY = "keys/signing.key"
+    OLD_KEY = "keys/signing.key.enc"  # PIN-protected key from early test builds
 
     def has_key(self):
         return os.path.exists(self.p(self.KEY))
 
-    def create_key(self, pin):
-        r = self.runner.run(["openssl", "genpkey", "-algorithm", "ED25519", "-aes-256-cbc",
-                             "-pass", "env:WK_PIN", "-out", self.p(self.KEY)], env={"WK_PIN": pin})
+    def has_old_key(self):
+        return os.path.exists(self.p(self.OLD_KEY))
+
+    def records_issued(self):
+        return self.state().get("records_issued", 0)
+
+    def create_key(self):
+        r = self.runner.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", self.p(self.KEY)])
         if not r.ok:
             raise StoreError("could not create signing key: " + r.text[-300:])
         os.sync()
-        self.unlock(pin)
+        if not self.load_key():
+            raise StoreError("created signing key can't be read back")
 
-    def unlock(self, pin):
-        r = self.runner.run(["openssl", "pkey", "-in", self.p(self.KEY), "-passin", "env:WK_PIN",
-                             "-pubout", "-outform", "DER"], env={"WK_PIN": pin}, binary=True)
+    def convert_old_key(self, pin):
+        """Re-save an old PIN-protected key without the PIN. False if the PIN is wrong."""
+        r = self.runner.run(["openssl", "pkey", "-in", self.p(self.OLD_KEY), "-passin", "env:WK_PIN",
+                             "-out", self.p(self.KEY)], env={"WK_PIN": pin}, secrets=[pin])
+        if not r.ok:
+            self.log("old key conversion failed: " + r.text[-300:])
+            if os.path.exists(self.p(self.KEY)):
+                os.unlink(self.p(self.KEY))
+            return False
+        os.unlink(self.p(self.OLD_KEY))
+        os.sync()
+        return True
+
+    def discard_old_key(self):
+        for rel in (self.OLD_KEY, "keys/signing.pub.pem"):
+            if os.path.exists(self.p(rel)):
+                os.unlink(self.p(rel))
+
+    def load_key(self):
+        r = self.runner.run(["openssl", "pkey", "-in", self.p(self.KEY), "-pubout", "-outform", "DER"], binary=True)
         if not r.ok or len(r.out) < 32:
             return False
-        self.pin = pin
         self.pubkey_raw = r.out[-32:]
-        pem = self.runner.run(["openssl", "pkey", "-in", self.p(self.KEY), "-passin", "env:WK_PIN", "-pubout"],
-                              env={"WK_PIN": pin})
+        pem = self.runner.run(["openssl", "pkey", "-in", self.p(self.KEY), "-pubout"])
         if pem.ok and not os.path.exists(self.p("keys/signing.pub.pem")):
             self.write_atomic("keys/signing.pub.pem", pem.out.encode())
         return True
@@ -147,7 +168,7 @@ class Store:
             f.write(data)
         try:
             r = self.runner.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", self.p(self.KEY),
-                                 "-passin", "env:WK_PIN", "-in", tmp], env={"WK_PIN": self.pin}, binary=True)
+                                 "-in", tmp], binary=True)
         finally:
             os.unlink(tmp)
         if not r.ok or len(r.out) != 64:

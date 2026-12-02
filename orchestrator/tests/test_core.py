@@ -357,6 +357,25 @@ def _openssl_ed25519():
 class TestSigningChain(unittest.TestCase):
     """Sign real records with the Store (openssl) and check them with verify-cert.py."""
 
+    def test_old_pin_key_converts(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            records.MOUNT = tmp
+            for sub in ("wipekey", "keys"):
+                os.makedirs(os.path.join(tmp, sub))
+            s = records.Store(Runner(lambda m: None), lambda m: None, "/dev/null")
+            subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-aes-256-cbc", "-pass", "pass:123456",
+                            "-out", s.p(s.OLD_KEY)], check=True, capture_output=True)
+            self.assertTrue(s.has_old_key() and not s.has_key())
+            self.assertFalse(s.convert_old_key("000000"))
+            self.assertFalse(s.has_key())
+            self.assertTrue(s.convert_old_key("123456"))
+            self.assertTrue(s.has_key() and not s.has_old_key())
+            self.assertTrue(s.load_key())
+            self.assertEqual(len(bytes.fromhex(s.sign(b"x"))), 64)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_chain(self):
         tmp = tempfile.mkdtemp()
         try:
@@ -364,9 +383,8 @@ class TestSigningChain(unittest.TestCase):
             for sub in ("wipekey", "keys", "config", "journal", "reports", "hosts"):
                 os.makedirs(os.path.join(tmp, sub))
             s = records.Store(Runner(lambda m: None), lambda m: None, "/dev/null")
-            s.create_key("123456")
-            self.assertTrue(s.unlock("123456"))
-            self.assertFalse(records.Store(Runner(lambda m: None), lambda m: None, "x").unlock("000000"))
+            s.create_key()
+            self.assertTrue(s.load_key())
             for i in range(3):
                 rec = {"certificate": {"cert_id": f"id{i}", "issued_utc": "2026-11-30T00:00:00Z"},
                        "org": {"operator": "op"}, "host": {}, "drive": {"model": "m", "serial": f"s{i}"},

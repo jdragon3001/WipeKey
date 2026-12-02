@@ -1,4 +1,4 @@
-"""Operator flow (HANDOFF §12.1): PIN -> stick check -> pre-flight -> inventory -> confirm -> jobs -> results."""
+"""Operator flow (HANDOFF §12.1): stick check -> pre-flight -> inventory -> confirm -> jobs -> results."""
 import datetime
 import hashlib
 import json
@@ -110,22 +110,24 @@ def unlock_store(ctx):
     ident = s.read_id()
     if ident and ident.get("ventoy_uuid") and ctx.stick.uuid and ident["ventoy_uuid"] != ctx.stick.uuid:
         raise SystemExit("This CERTS partition belongs to a different stick (ID mismatch). Refusing to continue.")
+    if not s.has_key() and s.has_old_key():
+        if s.records_issued():
+            ui.header("One-time key update")
+            ui.say("WipeKey no longer uses a PIN. Enter the old PIN one last time to keep this stick's key")
+            ui.say("(certificates already on the stick were signed with it).\n")
+            for _ in range(5):
+                if s.convert_old_key(ui.ask("Old PIN: ", secret=True).strip()):
+                    break
+                ui.error("Wrong PIN.")
+            else:
+                raise SystemExit("Could not convert the old key.")
+        else:
+            s.discard_old_key()  # nothing was ever signed with it
+            ident = None
     if not s.has_key():
         ui.header("First-time setup of this stick")
-        ui.say("This stick has no signing key yet. Choose a PIN (at least 6 digits).")
-        ui.say("Every certificate is signed with a key protected by this PIN. Write it down somewhere safe;")
-        ui.say("it can't be recovered.\n")
-        while True:
-            p1 = ui.ask("New PIN: ", secret=True).strip()
-            if not re.fullmatch(r"\d{6,}", p1):
-                ui.error("Use at least 6 digits.")
-                continue
-            if ui.ask("Repeat PIN: ", secret=True).strip() != p1:
-                ui.error("PINs don't match.")
-                continue
-            break
-        ui.say("Creating signing key...")
-        s.create_key(p1)
+        ui.say("Creating this stick's signing key...")
+        s.create_key()
         s.write_id(ctx.stick.uuid)
         if not os.path.exists(s.p("config/wipekey.json")):
             cfg = dict(DEFAULT_ORG)
@@ -138,18 +140,9 @@ def unlock_store(ctx):
                 except ValueError:
                     ui.error("Type a number like -5 or 1.")
             s.write_atomic("config/wipekey.json", json.dumps(cfg, indent=1).encode())
-        ui.say(f"Key fingerprint: {s.fingerprint}")
-        ui.say("Record this fingerprint in the key registry.")
-        ui.pause()
     else:
-        ui.header("Unlock")
-        for i in range(5):
-            pin = ui.ask("PIN: ", secret=True).strip()
-            if s.unlock(pin):
-                break
-            ui.error("Wrong PIN.")
-        else:
-            raise SystemExit("Too many wrong PINs.")
+        if not s.load_key():
+            raise SystemExit("This stick's signing key can't be read. Refusing to continue.")
         if not ident:
             s.write_id(ctx.stick.uuid)
         elif ident.get("key_fingerprint") and ident["key_fingerprint"] != s.fingerprint:

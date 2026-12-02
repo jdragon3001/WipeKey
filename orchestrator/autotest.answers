@@ -1,10 +1,7 @@
 # Answers for the QEMU end-to-end test (wipekey.autotest); one line per prompt, in order.
-# new PIN, repeat PIN, organization name, UTC offset, Enter after key fingerprint
-123456
-123456
+# organization name, UTC offset
 QEMU Test Org
 0
-
 # clock correct?, operator
 y
 QEMU Tester
