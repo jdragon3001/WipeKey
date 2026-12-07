@@ -79,7 +79,27 @@ def nvme(runner, d):
             except ValueError as e:
                 caps["namespaces"][node] = {"error": str(e)}
     caps["sanitize_log"] = sanitize_log(runner, d.ctrl)
+    if caps["security_send_recv"]:
+        r = runner.run(["nvme", "security-recv", d.ctrl, "-p", "0xef", "-s", "0", "-t", "16", "-x", "16"])
+        caps["ata_security"] = parse_nvme_ata_security(r.text) if r.ok else None
     return caps
+
+
+def parse_nvme_ata_security(text):
+    """Security status from SECURITY RECEIVE, protocol 0xEF (ATA Device Server Password Security, SAT).
+    A BIOS can freeze it at boot; a frozen Samsung NVMe then refuses Format with Invalid Opcode."""
+    m = re.search(r"^\s*0000:((?:\s+[0-9a-fA-F]{2}){10,16})", text, re.M)
+    if not m:
+        return None
+    b = [int(x, 16) for x in m.group(1).split()]
+    if (b[0] << 8 | b[1]) != 0x0E:
+        return None
+    s = b[9]
+    if not s & 0x01:
+        return {"supported": False, "frozen": False}
+    return {"supported": True, "enabled": bool(s & 0x02), "locked": bool(s & 0x04),
+            "frozen": bool(s & 0x08), "count_expired": bool(s & 0x10), "enhanced_erase": bool(s & 0x20),
+            "status_byte": f"{s:#04x}"}
 
 
 def sanitize_log(runner, ctrl):
@@ -184,7 +204,10 @@ def parse_sedutil_query(text):
 def sed(runner, d):
     node = d.ctrl or d.node
     r = runner.run(["sedutil-cli", "--query", node], timeout=60)
-    return parse_sedutil_query(r.text)
+    s = parse_sedutil_query(r.text)
+    if not s["sed"] and (r.rc < 0 or r.rc >= 128):
+        return {"sed": None, "error": f"sedutil-cli --query crashed (exit {r.rc}); encryption type unknown"}
+    return s
 
 
 # ---- eMMC ----

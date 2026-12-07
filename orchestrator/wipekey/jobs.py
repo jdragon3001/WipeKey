@@ -157,7 +157,8 @@ def cert_record(ctx, j):
             "wwn": d.wwn, "interface": d.kind, "transport": d.transport,
             "media_type": "HDD" if d.rotational else "SSD/flash",
             "capacity_bytes": d.size, "namespaces": [[n, s] for n, s, _ in d.namespaces],
-            "sed_type": ", ".join(sed.get("ssc", [])) if sed.get("sed") else "none",
+            "sed_type": ", ".join(sed.get("ssc", [])) if sed.get("sed") else
+                        "unknown" if sed.get("sed") is None and "error" in sed else "none",
             "bitlocker_detected": caps.get("bitlocker_detected"),
             "hidden_area": hpa, "boot_partitions": "not sanitized if present (no user data expected)"
             if d.kind in ("nvme", "mmc") else "n/a",

@@ -322,6 +322,10 @@ def try_unfreeze(ctx):
     ui.say("Saving and unmounting the stick, then sleeping...")
     ctx.log.detach()
     ctx.store.unmount()
+    try:
+        preflight.select_deep_sleep()
+    except OSError as e:
+        ctx.log(f"could not select deep sleep: {e}")
     r = ctx.runner.run(["rtcwake", "-m", "mem", "-s", "5"], timeout=120)
     ctx.log(f"rtcwake rc={r.rc}")
     time.sleep(3)

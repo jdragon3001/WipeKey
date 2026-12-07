@@ -118,6 +118,8 @@ def plan_nvme(d, p):
         p.reason = "Drive does not support NVMe Sanitize"
     if c.get("tnvmcap") and c.get("unvmcap"):
         p.notes.append("Unallocated NVM capacity present: only Sanitize reaches it.")
+    if (c.get("ata_security") or {}).get("frozen"):
+        p.notes.append("BIOS froze the drive's security; Format is refused until a deep sleep/wake unfreezes it.")
 
 
 def plan_ata(d, p, approved, our_password_ids):

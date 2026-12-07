@@ -95,7 +95,16 @@ def check_drives(drives):
 
 
 def can_suspend():
-    return "deep" in rd("/sys/power/mem_sleep") or "mem" in rd("/sys/power/state")
+    """Only deep sleep (S3) cuts drive power; the light s2idle sleep leaves the freeze in place."""
+    ms = rd("/sys/power/mem_sleep")
+    return "deep" in ms if ms else "mem" in rd("/sys/power/state")
+
+
+def select_deep_sleep():
+    """Make 'mem' mean deep sleep: many laptops default to s2idle, which does not unfreeze drives."""
+    if "deep" in rd("/sys/power/mem_sleep"):
+        with open("/sys/power/mem_sleep", "w") as f:
+            f.write("deep")
 
 
 def frozen_drives(drives):
@@ -103,6 +112,7 @@ def frozen_drives(drives):
     for d in drives:
         a = d.caps.get("ata") or {}
         ss = a.get("sanitize_status") or {}
-        if a.get("security_frozen") or ss.get("frozen"):
+        ns = (d.caps.get("nvme") or {}).get("ata_security") or {}
+        if a.get("security_frozen") or ss.get("frozen") or ns.get("frozen"):
             out.append(d)
     return out

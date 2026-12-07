@@ -113,6 +113,44 @@ class TestParsers(unittest.TestCase):
         self.assertTrue(L["global_data_erased"])
 
 
+class TestNvmeFreeze(unittest.TestCase):
+    # nvme-cli 2.15 output from a Dell Latitude 5400 / Samsung PM981, before and after a deep sleep
+    FROZEN = ("NVME Security Receive Command Success\n"
+              "       0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f\n"
+              "0000: 00 0e 00 01 00 01 ff fe 00 29 00 00 00 00 00 00 \"..........).....\"\n")
+    THAWED = FROZEN.replace("00 29 00", "00 21 00")
+
+    def test_parse(self):
+        f = caps.parse_nvme_ata_security(self.FROZEN)
+        self.assertTrue(f["supported"] and f["frozen"] and f["enhanced_erase"])
+        self.assertFalse(f["enabled"] or f["locked"])
+        self.assertFalse(caps.parse_nvme_ata_security(self.THAWED)["frozen"])
+        self.assertIsNone(caps.parse_nvme_ata_security("garbage"))
+        self.assertIsNone(caps.parse_nvme_ata_security(self.FROZEN.replace("00 0e", "00 0f")))
+
+    def test_frozen_drive_is_offered_unfreeze_and_noted(self):
+        from wipekey import preflight
+        c = caps.parse_id_ctrl(nvme_ctrl_bytes(sanicap=0, oacs=0x17, fna=0))
+        c["namespaces"] = {"/dev/nvme0n1": {"lbaf": 0}}
+        c["ata_security"] = caps.parse_nvme_ata_security(self.FROZEN)
+        d = FakeDrive("nvme0", "nvme", {"nvme": c}, nodes=["/dev/nvme0n1"])
+        self.assertEqual(preflight.frozen_drives([d]), [d])
+        p = plan.make(d, Approved(), ())
+        self.assertEqual(p.alternatives[0].actions[0].params["ses"], 1)
+        self.assertTrue(any("froze" in n for n in p.notes))
+        c["ata_security"] = caps.parse_nvme_ata_security(self.THAWED)
+        self.assertEqual(preflight.frozen_drives([d]), [])
+
+    def test_sedutil_crash_is_unknown_not_none(self):
+        class R:
+            def run(self, cmd, timeout=120):
+                return Result(cmd, 136, "", "", "t", "t")
+        d = FakeDrive("nvme0", "nvme")
+        s = caps.sed(R(), d)
+        self.assertIsNone(s["sed"])
+        self.assertIn("crashed", s["error"])
+
+
 class TestPlan(unittest.TestCase):
     A = Approved()
 
