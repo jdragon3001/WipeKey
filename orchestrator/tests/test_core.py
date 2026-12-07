@@ -135,11 +135,57 @@ class TestNvmeFreeze(unittest.TestCase):
         c["ata_security"] = caps.parse_nvme_ata_security(self.FROZEN)
         d = FakeDrive("nvme0", "nvme", {"nvme": c}, nodes=["/dev/nvme0n1"])
         self.assertEqual(preflight.frozen_drives([d]), [d])
+        self.assertEqual(preflight.freeze_reason(d), "NVMe security status 0x29")
         p = plan.make(d, Approved(), ())
         self.assertEqual(p.alternatives[0].actions[0].params["ses"], 1)
         self.assertTrue(any("froze" in n for n in p.notes))
         c["ata_security"] = caps.parse_nvme_ata_security(self.THAWED)
         self.assertEqual(preflight.frozen_drives([d]), [])
+        self.assertEqual(preflight.freeze_reason(d), "")
+
+    def test_sata_freeze_reason(self):
+        from wipekey import preflight
+        d = FakeDrive(caps_={"ata": caps.parse_hdparm_i(fx("hdparm_ssd_frozen.txt"))})
+        self.assertIn("ATA security frozen", preflight.freeze_reason(d))
+        self.assertEqual(preflight.frozen_drives([d]), [d])
+
+    def test_unfreeze_is_logged_before_the_log_closes(self):
+        from unittest import mock
+        from wipekey import main, preflight
+        events = []
+
+        class Log:
+            def __call__(self, m): events.append(("log", m))
+            def detach(self): events.append(("detach",))
+
+        class UI:
+            answer = True
+            def say(self, *a): pass
+            def warn(self, *a): pass
+            def yes(self, q): return self.answer
+
+        c = caps.parse_id_ctrl(nvme_ctrl_bytes(oacs=0x17, fna=0))
+        c["ata_security"] = caps.parse_nvme_ata_security(TestNvmeFreeze.FROZEN)
+        ctx = mock.Mock(targets=[FakeDrive("nvme0", "nvme", {"nvme": c})], log=Log(), ui=UI())
+        ctx.runner.dry_run = False
+        ctx.store.unmount.side_effect = lambda: events.append(("unmount",))
+        with mock.patch.object(preflight, "can_suspend", return_value=True), \
+                mock.patch.object(preflight, "select_deep_sleep"), mock.patch.object(main.time, "sleep"):
+            ctx.ui.answer = False
+            main.SUSPEND_TRIED = False
+            self.assertFalse(main.try_unfreeze(ctx))
+            self.assertIn("declined", events[-1][1])
+            events.clear()
+            ctx.ui.answer = True
+            with self.assertRaises(main.Restart):
+                main.try_unfreeze(ctx)
+        main.SUSPEND_TRIED = False
+        closed = events.index(("detach",))
+        before = " ".join(e[1] for e in events[:closed])
+        self.assertIn("frozen by BIOS (NVMe security status 0x29)", before)
+        self.assertIn("sleeping 5 s to unfreeze", before)
+        self.assertLess(closed, events.index(("unmount",)))
+        self.assertEqual(ctx.runner.run.call_args[0][0][:3], ["rtcwake", "-m", "mem"])
 
     def test_sedutil_crash_is_unknown_not_none(self):
         class R:

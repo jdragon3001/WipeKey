@@ -316,16 +316,21 @@ def try_unfreeze(ctx):
     ui.say("")
     ui.warn("The BIOS froze these drives, which blocks their firmware erase: "
             + ", ".join(d.label() for d in frozen))
+    for d in frozen:
+        ctx.log(f"{d.label()} {d.model} {d.serial}: frozen by BIOS ({preflight.freeze_reason(d)})")
     if not ui.yes("Put the computer to sleep for 5 seconds to unfreeze them?"):
+        ctx.log("operator declined the sleep/wake unfreeze")
         return False
     SUSPEND_TRIED = True
-    ui.say("Saving and unmounting the stick, then sleeping...")
-    ctx.log.detach()
-    ctx.store.unmount()
     try:
         preflight.select_deep_sleep()
     except OSError as e:
         ctx.log(f"could not select deep sleep: {e}")
+    # Logged before the log closes; the restarted session re-reads each drive's freeze state.
+    ctx.log(f"sleeping 5 s to unfreeze (mem_sleep: {rd('/sys/power/mem_sleep')}); WipeKey restarts on wake")
+    ui.say("Saving and unmounting the stick, then sleeping...")
+    ctx.log.detach()
+    ctx.store.unmount()
     r = ctx.runner.run(["rtcwake", "-m", "mem", "-s", "5"], timeout=120)
     ctx.log(f"rtcwake rc={r.rc}")
     time.sleep(3)

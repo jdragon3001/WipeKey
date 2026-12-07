@@ -107,12 +107,19 @@ def select_deep_sleep():
             f.write("deep")
 
 
+def freeze_reason(d):
+    """Why the drive counts as frozen, for the log; empty if it isn't."""
+    a = d.caps.get("ata") or {}
+    ns = (d.caps.get("nvme") or {}).get("ata_security") or {}
+    why = []
+    if a.get("security_frozen"):
+        why.append("ATA security frozen")
+    if (a.get("sanitize_status") or {}).get("frozen"):
+        why.append("ATA sanitize frozen")
+    if ns.get("frozen"):
+        why.append(f"NVMe security status {ns.get('status_byte')}")
+    return ", ".join(why)
+
+
 def frozen_drives(drives):
-    out = []
-    for d in drives:
-        a = d.caps.get("ata") or {}
-        ss = a.get("sanitize_status") or {}
-        ns = (d.caps.get("nvme") or {}).get("ata_security") or {}
-        if a.get("security_frozen") or ss.get("frozen") or ns.get("frozen"):
-            out.append(d)
-    return out
+    return [d for d in drives if freeze_reason(d)]
