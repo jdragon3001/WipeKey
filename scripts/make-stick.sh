@@ -49,7 +49,7 @@ docker run --rm --platform linux/amd64 --privileged -u 0 \
     sleep 1
     mkfs.vfat -F 32 -n CERTS "${LOOP}p3" >/dev/null
     mount "${LOOP}p3" /mnt
-    mkdir -p /mnt/wipekey /mnt/keys /mnt/config /mnt/journal /mnt/reports
+    mkdir -p "/mnt/WipeKey system files"
     umount /mnt
 
     # Stick ID: Ventoy writes a random disk UUID at MBR offset 0x180..0x18F.
