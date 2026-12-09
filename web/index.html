@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WipeKey drive wiping</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a confident, exact tool page for refurbishers
+   IDEA the tool's own results screen and the drive's insides, drawn plainly
+   PICTURE hero: WipeKey's results screen on a laptop; below: two drive block maps, Clear and Purge
+   COLOUR BinaryHeart red #d1002f dominant in full bands, white ground, deep ink support, green/amber only for results
+   TYPE Space Grotesk display + Inter text, JetBrains Mono for the screen
+   LAYOUT red hero band, title left and screen right; phone stacks title, screen, buttons */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#140a0d);--ink:light-dark(#16101a,#f3e9ec);--soft:light-dark(#5b5560,#c2b3b8);--red:#d1002f;--redt:light-dark(#c4002c,#ff5c7f);--panel:light-dark(#fff3f5,#1f1014);--line:light-dark(#f1d9de,#3a1f26);--ok:light-dark(#0b7a45,#5ee0a0);--warn:light-dark(#8a5d00,#ffd166)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(36px,4.6vw,56px);font-weight:700}
+h2{font-size:clamp(28px,3.6vw,42px);font-weight:600}
+h3{font-size:20px;font-weight:600;line-height:1.25}
+p{margin:0}
+a{color:inherit}
+.band{padding-block:clamp(36px,5vw,76px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.red{background:var(--red);color:#fff}
+nav .wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+nav{padding:12px max(5vw,16px)}
+.brand{display:flex;align-items:center;gap:10px;font:700 21px "Space Grotesk",sans-serif;text-decoration:none}
+.brand svg{width:30px;height:30px}
+.links{display:flex;gap:22px;margin-left:auto;flex-wrap:wrap}
+.links a{text-decoration:none;font-weight:500;font-size:15px;padding:8px 0;opacity:.88}
+.links a:hover{opacity:1;text-decoration:underline}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(28px,4vw,64px);align-items:center}
+.lead{font-size:18px;max-width:34em;margin-top:16px}
+.red .lead{color:#ffe3e9}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:10px;font-weight:600;text-decoration:none;border:1.5px solid currentColor;font-size:16px}
+.btn.main{background:#fff;color:#b00027;border-color:#fff}
+.btn.ghost{color:#fff}
+.btn.solid{background:var(--red);color:#fff;border-color:var(--red)}
+.btn:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+.laptop{position:relative}
+.screen{background:#120a0d;border:10px solid #2a1a1f;border-radius:14px 14px 4px 4px;padding:18px;font:500 13.5px/1.6 "JetBrains Mono",ui-monospace,monospace;color:#e9dfe2;box-shadow:0 30px 60px -30px rgba(60,0,10,.7)}
+.base{height:14px;margin:0 -4%;background:#2a1a1f;border-radius:0 0 14px 14px}
+.bar{display:flex;justify-content:space-between;gap:10px;color:#ff8aa3;border-bottom:1px solid #3a2a2f;padding-bottom:8px;margin-bottom:10px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:6px 0;border-bottom:1px dashed #3a2a2f}
+.row small{grid-column:1/-1;color:#a8979c;font-size:12.5px}
+.tag{font-weight:700;white-space:nowrap}
+.tag.p{color:#5ee0a0}
+.tag.c{color:#ffd166}
+.foot{margin-top:10px;color:#a8979c}
+.gh{display:inline-flex;align-items:center;gap:8px;text-decoration:none;font-weight:600;font-size:15px;padding:8px 14px;border:1.5px solid rgba(255,255,255,.7);border-radius:9px}
+.gh:hover{background:rgba(255,255,255,.12)}
+.gh svg{width:18px;height:18px}
+.first{display:flex;flex-direction:column;min-height:100svh}
+.first header{flex:1;display:flex;flex-direction:column}
+.first header>.band{flex:1;display:flex;align-items:center}
+.first header>.band>.wrap{width:100%}
+.strip{padding:18px max(5vw,16px) 22px;min-height:33svh;display:flex;flex-direction:column;justify-content:center}
+.strip>.wrap{width:100%}
+.strip h2{font-size:clamp(22px,2.4vw,28px)}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin-top:14px}
+.step{border-top:3px solid var(--red);padding-top:12px;display:grid;grid-template-columns:38px minmax(0,1fr);gap:6px 12px;align-items:start}
+.step svg{width:38px;height:38px}
+.step .hd{display:grid}
+.step h3{font-size:17px}
+.step .tx{grid-column:1/-1}
+.step p{font-size:15px;line-height:1.45}
+.step p,.note,.card p,.card li{color:var(--soft)}
+.n{font:600 13px "Space Grotesk",sans-serif;color:var(--redt)}
+.tint{background:var(--panel)}
+.intro{max-width:46em;margin-top:14px;font-size:17px;color:var(--soft)}
+.vs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:30px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,2.4vw,28px);display:grid;gap:14px;align-content:start}
+.card .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.lv{font:700 14px "Space Grotesk",sans-serif;padding:4px 10px;border-radius:7px;white-space:nowrap}
+.lv.p{background:color-mix(in srgb,#14b86a 18%,transparent);color:var(--ok)}
+.lv.c{background:color-mix(in srgb,#e8a200 22%,transparent);color:var(--warn)}
+.lv.f{background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--redt)}
+.map{display:grid;gap:10px;background:color-mix(in srgb,var(--ink) 5%,var(--bg));border-radius:12px;padding:14px}
+.map span{font-size:13px;color:var(--soft)}
+.cells{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
+.cells i{aspect-ratio:1;border-radius:2px;background:color-mix(in srgb,var(--ink) 12%,transparent)}
+.cells i.old{background:var(--red)}
+.spare{border-top:2px dashed color-mix(in srgb,var(--ink) 25%,transparent);padding-top:10px;display:grid;gap:8px}
+.card ul{margin:0;padding-left:18px;display:grid;gap:6px}
+.card b{color:var(--ink)}
+.fail{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:24px;padding:18px 20px;border-radius:14px;border:1px solid var(--line);background:var(--bg)}
+.fail p{flex:1 1 300px;color:var(--soft)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:clamp(24px,4vw,56px);align-items:start}
+.two>div>p{margin-top:14px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--soft);font-size:14px}
+td:first-child{white-space:nowrap}
+.cert{background:#fff;color:#16101a;border-radius:14px;padding:24px;border:1px solid #f1d9de;font-size:14px;position:relative;overflow:hidden}
+.chead{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid #f1d9de}
+.cert h3{font-size:18px}
+.cert dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;margin:16px 0 0}
+.cert dt{color:#6b6470}
+.cert dd{margin:0;overflow-wrap:anywhere}
+.cert code{font-size:12.5px;background:#f6f0f2;padding:1px 5px;border-radius:4px}
+.cert .big{font:700 18px "Space Grotesk",sans-serif;letter-spacing:.02em;padding:6px 14px;border-radius:8px;background:#fdf1d6;color:#7a5200;border:1px solid #f0d58f}
+.small{font-size:13px;color:var(--soft);margin-top:10px}
+@media(max-width:900px){.hero,.two{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.vs{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.links{display:none}.gh{margin-left:auto}.steps{grid-template-columns:minmax(0,1fr)}.screen{font-size:12px;padding:12px;border-width:7px}table{font-size:13px}th,td{padding:8px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--soft)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="first">
+<header class="red">
+<nav><div class="wrap">
+<a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="2" width="18" height="28" rx="4" fill="#fff"/><rect x="11" y="0" width="10" height="6" rx="1.5" fill="#16101a"/><path d="M11 13h10M11 18h10M11 23h6" stroke="#d1002f" stroke-width="2.4" stroke-linecap="round"/></svg>WipeKey</a>
+<div class="links"><a href="#how">How it works</a><a href="#levels">Purge vs Clear</a><a href="#methods">Erase methods</a><a href="#cert">Certificate</a></div>
+<a class="gh" href="https://github.com/jdragon3001/WipeKey"><svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Source</a>
+</div></nav>
+<div class="band" id="top" style="padding-top:clamp(8px,2vw,24px);padding-bottom:clamp(24px,3vw,44px)"><div class="wrap hero">
+<div>
+<h1>Wipe every donated drive, and prove it.</h1>
+<p class="lead">WipeKey is a USB stick you boot on a donated computer. It erases each internal drive with the strongest method the drive supports, checks the result, and writes a signed certificate for every drive.</p>
+<div class="cta"><a class="btn main" href="#levels">Purge vs Clear</a><a class="btn ghost" href="https://github.com/jdragon3001/WipeKey">Source on GitHub</a></div>
+</div>
+<div>
+<div class="laptop" aria-label="WipeKey's results screen">
+<div class="screen">
+<div class="bar"><span>WipeKey · results</span><span>3 drives</span></div>
+<div class="row"><span>nvme0 · 512 GB NVMe SSD</span><span class="tag p">PURGE</span><small>NVMe Sanitize, crypto erase · verified</small></div>
+<div class="row"><span>nvme1 · 256 GB NVMe SSD</span><span class="tag c">CLEAR</span><small>NVMe Format, user data erase · verified</small></div>
+<div class="row"><span>sda · 1 TB hard drive</span><span class="tag p">PURGE</span><small>ATA Enhanced Security Erase · verified</small></div>
+<div class="foot">Certificates saved to CERTS.</div>
+</div>
+<div class="base"></div>
+</div>
+</div>
+</div></div>
+</header>
+
+<section class="strip" id="how"><div class="wrap">
+<h2>Four steps</h2>
+<div class="steps">
+<div class="step"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="16" y="12" width="24" height="38" rx="5" fill="#d1002f"/><rect x="21" y="4" width="14" height="10" rx="2" fill="#16101a"/><path d="M22 26h12M22 33h12M22 40h8" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg><div class="hd"><span class="n">Step 1</span><h3>Boot from the stick</h3></div><div class="tx"><p>It sits beside the Windows installer. Pick it from the boot menu.</p></div></div>
+<div class="step"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="6" y="10" width="44" height="12" rx="3" fill="#d1002f"/><rect x="6" y="28" width="44" height="12" rx="3" fill="#ff7a93"/><circle cx="43" cy="16" r="3" fill="#fff"/><circle cx="43" cy="34" r="3" fill="#fff"/></svg><div class="hd"><span class="n">Step 2</span><h3>Confirm the drives</h3></div><div class="tx"><p>It lists internal drives only, never the stick. You confirm the count.</p></div></div>
+<div class="step"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="6" y="8" width="44" height="40" rx="5" fill="#d1002f"/><path d="M17 29l8 8 15-17" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="hd"><span class="n">Step 3</span><h3>Erase and verify</h3></div><div class="tx"><p>The drive's own erase runs first. Then WipeKey reads it all back.</p></div></div>
+<div class="step"><svg viewBox="0 0 56 56" aria-hidden="true"><path d="M12 4h24l10 10v38H12z" fill="#fff" stroke="#d1002f" stroke-width="3"/><path d="M18 22h20M18 29h20M18 36h12" stroke="#d1002f" stroke-width="3" stroke-linecap="round"/><circle cx="38" cy="43" r="6" fill="#16101a"/></svg><div class="hd"><span class="n">Step 4</span><h3>Get a certificate</h3></div><div class="tx"><p>Each drive gets a signed JSON and PDF record on the stick.</p></div></div>
+</div>
+</div></section>
+</div>
+
+<section class="band tint" id="levels"><div class="wrap">
+<h2>Purge vs Clear: what each one reaches</h2>
+<p class="intro">SSDs hide spare blocks the computer can't reach. The difference is whether those get erased too. WipeKey always tries Purge first, and the certificate says which you got.</p>
+<div class="vs">
+<div class="card">
+<div class="top"><h3>Clear</h3><span class="lv c">CLEAR</span></div>
+<div class="map" data-old="4"><span>Blocks the computer can see: erased</span><div class="cells" data-n="64"></div><div class="spare"><span>Hidden spare blocks: may still hold old data</span><div class="cells" data-n="16"></div></div></div>
+<ul><li><b>Stops recovery software</b> on any computer.</li><li>Leftover fragments can only be read by removing the chips in a forensic lab.</li><li>Plenty for almost every donated computer.</li></ul>
+</div>
+<div class="card">
+<div class="top"><h3>Purge</h3><span class="lv p">PURGE</span></div>
+<div class="map" data-old="0"><span>Blocks the computer can see: erased</span><div class="cells" data-n="64"></div><div class="spare"><span>Hidden spare blocks: erased too</span><div class="cells" data-n="16"></div></div></div>
+<ul><li><b>Stops even a forensic lab</b> reading the chips.</li><li>Meets donor policies that require Purge for sensitive company data.</li><li>Needs a firmware Sanitize command, which many laptop SSDs don't have.</li></ul>
+</div>
+</div>
+<div class="fail"><span class="lv f">FAIL</span><p>The wipe couldn't be confirmed. WipeKey says so plainly and tells you not to reuse the drive. Send it to a certified destruction vendor instead.</p></div>
+</div></section>
+
+<section class="band" id="methods"><div class="wrap two">
+<div>
+<h2>Erase methods by drive type</h2>
+<p class="note">The result depends on what the drive itself supports. WipeKey picks the strongest option on the list and falls back only when that fails.</p>
+<p class="note">Laptops often lock erase commands at startup. WipeKey offers a five-second sleep that lifts the lock, so the firmware erase can still run.</p>
+</div>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Drive</th><th>Method</th><th>Result</th></tr></thead>
+<tbody id="mt"></tbody>
+</table>
+</div>
+</div></section>
+
+<section class="band tint" id="cert"><div class="wrap two">
+<div>
+<h2>A record you can hand to a donor</h2>
+<p class="note">Each certificate names the drive, the method, the verification and the result. It's signed with an Ed25519 key, and records chain together, so a changed or missing one shows up.</p>
+<p class="note">Anyone can check a folder of certificates with the included <code>verify-cert.py</code> script.</p>
+</div>
+<div>
+<div class="cert" aria-label="Sample certificate">
+<div class="chead"><h3>Drive sanitization certificate</h3><span class="big">CLEAR</span></div>
+<dl>
+<dt>Drive</dt><dd>NVMe SSD, 256 GB</dd>
+<dt>Serial</dt><dd>S4XXXX0M000000</dd>
+<dt>Method</dt><dd>NVMe Format, user data erase</dd>
+<dt>Verified</dt><dd>100% read back, 0 of 1,024 markers found</dd>
+<dt>Standard</dt><dd>NIST SP 800-88 Rev. 2</dd>
+<dt>Signature</dt><dd><code>ed25519 · 9f3c…a71e</code></dd>
+</dl>
+</div>
+<p class="small">Sample certificate with made-up values.</p>
+</div>
+</div></section>
+
+<section class="band red"><div class="wrap two">
+<div><h2>Open source, made for refurbishers</h2></div>
+<div>
+<p class="lead" style="margin-top:0">WipeKey was built for BinaryHeart's student-run electronics recycling. It runs on ShredOS and nwipe, and the code is MIT licensed. It's a working prototype: validate it on your own hardware before you rely on its certificates.</p>
+<div class="cta"><a class="btn main" href="https://github.com/jdragon3001/WipeKey">Get the code</a><a class="btn ghost" href="https://binaryheart.org">Visit BinaryHeart</a></div>
+</div>
+</div></section>
+
+
+<script>
+{
+const methods=[
+["NVMe SSD","Sanitize: block, crypto or overwrite","p","Purge"],
+["NVMe SSD","Format with user data or crypto erase","c","Clear"],
+["SATA drive","ATA Sanitize","p","Purge"],
+["SATA drive","Enhanced Security Erase (hard drives and approved SSD models)","p","Purge"],
+["SATA drive","Security Erase","c","Clear"],
+["SAS drive","SCSI Sanitize","p","Purge"],
+["eMMC","Full discard, then Sanitize","c","Clear"],
+["Any drive","One random pass, then a full read-back check","c","Clear"]];
+document.getElementById('mt').innerHTML=methods.map(m=>`<tr><td data-l="Drive">${m[0]}</td><td data-l="Method">${m[1]}</td><td data-l="Result"><span class="lv ${m[2]}">${m[3]}</span></td></tr>`).join('');
+const oldSpots=[2,5,9,13];
+for(const map of document.querySelectorAll('.map')){
+const n=+map.dataset.old;
+map.querySelectorAll('.cells').forEach((g,k)=>{g.innerHTML=Array.from({length:+g.dataset.n},(_,i)=>`<i${k===1&&oldSpots.slice(0,n).includes(i)?' class="old"':''}></i>`).join('')});
+}
+}
+</script>
+</body>
+</html>
