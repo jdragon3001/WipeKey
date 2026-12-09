@@ -5,3 +5,16 @@ __pycache__/
 .codegraph/
 .vscode/
 .claude/
+
+# build output and local tooling; do not commit
+/out/
+/.claude/
+/.cursor/
+/.codegraph/
+/.vscode/
+/CLAUDE.md
+*.img
+*.iso
+.DS_Store
+__pycache__/
+*.pyc
